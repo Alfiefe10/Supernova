@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
@@ -320,9 +321,24 @@ class SearchController(
             backdrop.alpha = 1f
         }
         ui.searchInput.requestFocus()
-        ui.searchInput.post {
-            imm()?.showSoftInput(ui.searchInput, 0)
+        ui.searchInput.post { showKeyboard(ui.searchInput) }
+    }
+
+    // Opened right after going home, search takes the field's focus before the
+    // window has its own, and a keyboard asked for then never comes (#705). So
+    // the request waits for the window, as the drawer's does.
+    private fun showKeyboard(field: View) {
+        if (field.hasWindowFocus()) {
+            imm()?.showSoftInput(field, 0)
+            return
         }
+        field.viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                if (!hasFocus) return
+                field.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                field.post { if (isOpen && field.hasFocus()) imm()?.showSoftInput(field, 0) }
+            }
+        })
     }
 
     fun hide() {
