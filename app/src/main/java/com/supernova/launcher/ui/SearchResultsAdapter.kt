@@ -273,7 +273,12 @@ class SearchResultsAdapter(
         }
         if (allApps.isNotEmpty() || folders.isNotEmpty()) {
             rows.add(Row.Divider)
-            rows.add(Row.AppGrid(allApps.map { SearchResult.App(it) }, folders))
+            // One row per line of tiles, so the list makes only the lines on
+            // screen: as a single row, every open bound every app's tile and
+            // decoded the icons the cache couldn't hold (#738).
+            SearchGridLines.cut(folders, allApps, columns).mapTo(rows) { line ->
+                Row.AppGrid(line.apps.map { SearchResult.App(it) }, line.folders)
+            }
         }
         notifyRowsChanged()
     }
