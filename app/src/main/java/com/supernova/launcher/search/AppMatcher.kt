@@ -1,11 +1,13 @@
 package com.supernova.launcher.search
 
+import java.text.Normalizer
+
 // Label matching shared by the drawer filter, the search window and card
 // search. It is forgiving in three ways beyond a plain prefix, and the
 // bolding shows each: a query may start at any
 // word ("cal" finds Google Calendar), may run across word starts ("pla"
 // finds Pro Launcher as P + La, "ym" YouTube Music), and may be one typo
-// off ("pla" finds Olauncher). Tiers rank the results; ranges say which
+// off ("pla" finds Olauncher). Case and accents don't count. Tiers rank the results; ranges say which
 // letters to embolden.
 object AppMatcher {
 
@@ -38,9 +40,9 @@ object AppMatcher {
     }
 
     fun match(label: String, query: String): Match? {
-        val q = query.trim().lowercase()
+        val q = fold(query.trim())
         if (q.isEmpty()) return null
-        val l = label.lowercase()
+        val l = fold(label)
         if (l.startsWith(q)) return Match(TIER_PREFIX, listOf(0 until q.length))
         val starts = wordStarts(l)
         for (s in starts) {
@@ -51,6 +53,22 @@ object AppMatcher {
         runsFrom(l, starts, 0, q, 0)?.let { return Match(TIER_LOOSE, it) }
         if (q.length >= TYPO_MIN_CHARS) oneTypo(l, starts, q)?.let { return Match(TIER_TYPO, listOf(it)) }
         return null
+    }
+
+    // Lowercase and without accents, one letter for one letter so the ranges
+    // still fit the label as shown.
+    fun fold(text: String): String {
+        val lower = text.lowercase()
+        if (lower.all { it < FIRST_ACCENTED }) return lower
+        return String(CharArray(lower.length) { withoutAccent(lower[it]) })
+    }
+
+    private fun withoutAccent(c: Char): Char {
+        if (c < FIRST_ACCENTED || c.isSurrogate()) return c
+        val parts = Normalizer.normalize(c.toString(), Normalizer.Form.NFD)
+        // Only marks may go: a Korean syllable also splits, into its letters.
+        val accented = parts.length > 1 && parts.drop(1).all { it.category == CharCategory.NON_SPACING_MARK }
+        return if (accented) parts[0] else c
     }
 
     private fun isSeparator(c: Char): Boolean = c == ' ' || c == '-' || c == '_' || c == '.' || c == '&' || c == '+' || c == '/'
@@ -124,4 +142,5 @@ object AppMatcher {
     }
 
     private const val TYPO_MIN_CHARS = 3
+    private const val FIRST_ACCENTED = '\u00C0'
 }

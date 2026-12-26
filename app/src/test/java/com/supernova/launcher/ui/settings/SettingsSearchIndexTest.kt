@@ -1,6 +1,7 @@
 package com.supernova.launcher.ui.settings
 
 import com.supernova.launcher.data.LauncherPrefs
+import com.supernova.launcher.search.AppMatcher
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -11,7 +12,7 @@ class SettingsSearchIndexTest {
 
     private fun entry(label: String, row: SettingItem, description: String = "") = SettingsSearchIndex.Entry(
         sectionTitleRes = 1, row = row, sectionLabel = "Dock", itemLabel = label,
-        haystack = "${label.lowercase()} dock", description = description
+        haystack = AppMatcher.fold("$label dock"), description = description
     )
 
     private fun toggle(visibleIf: (LauncherPrefs) -> Boolean = { true }) =
@@ -92,6 +93,16 @@ class SettingsSearchIndexTest {
 
         assertEquals(1, index.search("dock shade", LauncherPrefs()).size)
         assertTrue(index.search("dock lamp", LauncherPrefs()).isEmpty())
+    }
+
+    @Test
+    fun accentsDoNotMatter() {
+        val size = entry("Tama\u00f1o de los iconos", toggle(), "Tambi\u00e9n en el dock")
+        val index = SettingsSearchIndex(listOf(size))
+
+        assertEquals(1, index.search("tamano", LauncherPrefs()).size)
+        assertEquals(1, index.search("tama\u00f1o", LauncherPrefs()).size)
+        assertTrue(index.search("tambien", LauncherPrefs()).single().byDescription)
     }
 
     @Test

@@ -78,6 +78,20 @@ class AppMatcherTest {
     }
 
     @Test
+    fun accentsDoNotMatter() {
+        assertEquals(AppMatcher.TIER_PREFIX, tier("C\u00e0mera", "cam"))
+        assertEquals(AppMatcher.TIER_PREFIX, tier("Camera", "c\u00e0m"))
+        assertEquals(listOf(10 until 14), ranges("Gestor de m\u00fasica", "musi"))
+        assertEquals(listOf("C\u00e0mera"), AppMatcher.filter(listOf("C\u00e0mera", "Chrome"), "came") { it })
+    }
+
+    @Test
+    fun aKoreanSyllableIsNotAnAccent() {
+        assertEquals("\ud55c", AppMatcher.fold("\ud55c"))
+        assertNull(AppMatcher.match("\ud55c", "\ud558"))
+    }
+
+    @Test
     fun providerRanksByTierThenLaunchesThenName() {
         val apps = listOf("Olauncher", "Play Console", "Play Store", "Pro Launcher").map {
             com.supernova.launcher.data.LaunchableApp("com.$it", "com.$it.Main", it)
