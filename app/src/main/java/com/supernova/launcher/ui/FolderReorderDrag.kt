@@ -18,7 +18,8 @@ import com.supernova.launcher.data.LauncherPrefs
 // for a moment the others shift to make room there. Let go inside the card,
 // it settles into that place and the folder keeps the new order. Taken past
 // the card's edge, it goes on to the home screen as any drag out of a folder
-// does (LiveDragController, which runs the gesture and calls in here).
+// does (LiveDragController, which runs the gesture and calls in here). Held
+// over the middle of a folder in the card, it goes into that one instead.
 //
 // root is the folder window's content (FolderPopup): it holds the card,
 // and the picture is drawn in a layer of its own laid over the card, as the
@@ -30,6 +31,7 @@ class FolderReorderDrag(
     root: ViewGroup,
     private val adapter: FolderMemberAdapter,
     private val prefs: () -> LauncherPrefs,
+    into: IntoFolder,
     private val onReordered: (List<String>) -> Unit
 ) : LiveDragController.WindowDrag {
 
@@ -43,6 +45,7 @@ class FolderReorderDrag(
         root.addView(layer, ViewGroup.LayoutParams(fill, fill))
     }
     private val handler = Handler(Looper.getMainLooper())
+    private val folder = FolderUnderDrag(grid, adapter, prefs, into)
     private val edge = GridEdgeScroll(grid, smooth = { Animations.scrollPages(prefs()) }) { itemId != null }
 
     // The member in the hand, and the order the folder had when it was
@@ -96,6 +99,15 @@ class FolderReorderDrag(
 
     override fun drop() {
         val id = itemId ?: return
+        val middle = folder.middle
+        if (middle != null) {
+            // The picture shrinks into the folder's icon. The card shows what
+            // is left once that is saved, in the order before the pickup.
+            layer.consume(middle.x, middle.y, Animations.duration(prefs(), SETTLE_MS)) {}
+            folder.drop(id)
+            adapter.hiddenItemId = null
+            return stop()
+        }
         handler.removeCallbacks(reorder)
         // A page still settling under the picture no longer aims it.
         grid.removeOnScrollListener(reaim)
@@ -123,9 +135,14 @@ class FolderReorderDrag(
     // goes with it, so the tiles stay as they are.
     override fun handOff() {
         layer.cancel()
+        stop()
+    }
+
+    private fun stop() {
         handler.removeCallbacks(reorder)
         edge.stop()
         grid.removeOnScrollListener(reaim)
+        folder.aim(null, null)
         itemId = null
         target = -1
     }
@@ -134,13 +151,17 @@ class FolderReorderDrag(
     // none while it is outside the card.
     private fun aim() {
         val id = itemId ?: return
+        folder.aim(id, layer.visualRect().takeIf { inside })
         val from = adapter.positionOf(id)
-        val to = if (inside) slotAt(grid, lastX, lastY) else -1
+        val to = if (inside && folder.middle == null) slotAt(grid, lastX, lastY) else -1
         val next = if (from >= 0 && to >= 0 && to != from) to else -1
         if (next == target) return
         target = next
         handler.removeCallbacks(reorder)
-        if (next >= 0) handler.postDelayed(reorder, REORDER_DELAY_MS)
+        // A slow finger on its way to a folder crosses the tile's side first:
+        // the folder waits longer before it moves out from under it.
+        val wait = if (folder.canTake(id, next)) FOLDER_REORDER_DELAY_MS else REORDER_DELAY_MS
+        if (next >= 0) handler.postDelayed(reorder, wait)
     }
 
     // The member in the hand moves to the place waited on. False when there
@@ -195,6 +216,7 @@ class FolderReorderDrag(
         // Launcher-style hover before the others make room, as on the home
         // screen's grid.
         const val REORDER_DELAY_MS = 250L
+        const val FOLDER_REORDER_DELAY_MS = 800L
         // Matches the home drag's lift and settle.
         const val PICKUP_SCALE = 1.15f
         const val PICKUP_MS = 120L
@@ -216,6 +238,11 @@ private fun iconPicture(icon: ImageView?): IconPicture? {
         ?.let { (bitmap, outset) -> IconPicture(bitmap, source, outset) }
 }
 
+// A tile where the grid has laid it out, not where it is drawn.
+internal fun slotOf(tile: View, position: Int) = FolderReorderMath.Slot(
+    position, tile.left.toFloat(), tile.top.toFloat(), tile.right.toFloat(), tile.bottom.toFloat()
+)
+
 // The tile under a finger, matched by layout bounds: a tile sliding to its
 // new place is aimed at where it is going, not where it is drawn.
 private fun slotAt(grid: RecyclerView, rawX: Float, rawY: Float): Int {
@@ -223,9 +250,7 @@ private fun slotAt(grid: RecyclerView, rawX: Float, rawY: Float): Int {
     val slots = (0 until grid.childCount).mapNotNull { index ->
         val child = grid.getChildAt(index)
         grid.getChildAdapterPosition(child).takeIf { it != RecyclerView.NO_POSITION }?.let { position ->
-            FolderReorderMath.Slot(
-                position, child.left.toFloat(), child.top.toFloat(), child.right.toFloat(), child.bottom.toFloat()
-            )
+            slotOf(child, position)
         }
     }
     return FolderReorderMath.targetSlot(slots, rawX - at[0], rawY - at[1], grid.width.toFloat())

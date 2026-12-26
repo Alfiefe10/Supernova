@@ -2,7 +2,9 @@ package com.supernova.launcher.ui
 
 import com.supernova.launcher.ui.FolderReorderMath.Slot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Moving an app inside an open folder: the order a move makes, the tile a
@@ -116,5 +118,22 @@ class FolderReorderMathTest {
         assertEquals(-1, FolderReorderMath.edgeSide(10f, 0f, 1000f, 50f))
         assertEquals(1, FolderReorderMath.edgeSide(990f, 0f, 1000f, 50f))
         assertEquals(0, FolderReorderMath.edgeSide(500f, 0f, 1000f, 50f))
+    }
+
+    private val tile = Slot(0, left = 100f, top = 0f, right = 200f, bottom = 120f)
+
+    @Test
+    fun aPictureOnAFoldersMiddleGoesIntoIt() {
+        assertTrue(FolderReorderMath.onMiddle(tile, 150f, 40f))
+        assertTrue(FolderReorderMath.onMiddle(tile, 125f, 40f))
+        // Over its label, on the way up to it.
+        assertTrue(FolderReorderMath.onMiddle(tile, 150f, 115f))
+    }
+
+    @Test
+    fun aPictureNearATilesSideGoesBesideIt() {
+        assertFalse(FolderReorderMath.onMiddle(tile, 110f, 40f))
+        assertFalse(FolderReorderMath.onMiddle(tile, 190f, 40f))
+        assertFalse(FolderReorderMath.onMiddle(tile, 150f, 125f))
     }
 }

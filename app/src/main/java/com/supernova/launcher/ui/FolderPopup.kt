@@ -3,6 +3,7 @@ package com.supernova.launcher.ui
 import android.animation.Animator
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -31,20 +32,51 @@ import kotlin.math.sqrt
 
 // Back is handled by PopupWindow itself. Speak while its content still
 // has focus, before dismiss hands the window back to the launcher (#650).
-private class FolderWindow(private val content: View, private var announceClose: Boolean) :
-    PopupWindow(content, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true) {
+private class FolderWindow(
+    private val content: View,
+    private var announceClose: Boolean,
+    // Back's own way out, for a folder opened from another: to that one.
+    private var onBack: (() -> Unit)?
+) : PopupWindow(content, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true) {
 
+    private var pressed = false
+
+    // Back lands here with no finger down: the system takes its swipe's
+    // touches back first. A press past the window's edge, as the home swipe
+    // starts with, lands here too, still down, and closes the folder.
     override fun dismiss() {
-        if (announceClose && isShowing) {
+        val back = onBack.takeIf { isShowing && !pressed }
+        onBack = null
+        if (announceClose && isShowing && back == null) {
             content.announceForAccessibility(content.context.getString(R.string.folder_closed))
         }
         super.dismiss()
+        back?.invoke()
+    }
+
+    // Only watched: taps still reach the card's own click listeners.
+    @SuppressLint("ClickableViewAccessibility")
+    override fun setTouchInterceptor(l: View.OnTouchListener?) = super.setTouchInterceptor { v, ev ->
+        pressed = ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
+        l?.onTouch(v, ev) ?: false
+    }
+
+    fun close() {
+        onBack = null
+        dismiss()
     }
 
     fun dismissSilently(animate: Boolean) {
         announceClose = false
+        onBack = null
         dismiss(animate)
     }
+}
+
+// All the way out, not to the folder this one was opened from: a tap outside
+// the card, or Home.
+internal fun PopupWindow.closeFolder() {
+    if (this is FolderWindow) close() else dismiss()
 }
 
 // Launches, replacements and cleanup are not a manual return to the launcher.
@@ -116,6 +148,8 @@ class FolderPopup(private val context: Context) {
         // The title row's overflow button, handed over to anchor a menu on.
         onMenu: ((View) -> Unit)? = null,
         onDismiss: (() -> Unit)? = null,
+        // Back in a folder opened from another; null closes, as elsewhere.
+        onBack: (() -> Unit)? = null,
         // The screen y the card stays above: the dock's top, so a folder
         // opened from the dock or the home grid never covers the dock's
         // icons. Null leaves the whole screen to it.
@@ -288,7 +322,7 @@ class FolderPopup(private val context: Context) {
             binding.folderEditButton.setOnClickListener { onMenu(it) }
         }
 
-        val popup = FolderWindow(binding.root, announceClose = titleEditable).apply {
+        val popup = FolderWindow(binding.root, announceClose = titleEditable, onBack = onBack).apply {
             setBackgroundDrawable(ColorDrawable(0))
             elevation = 16f
             isOutsideTouchable = true
@@ -371,7 +405,7 @@ class FolderPopup(private val context: Context) {
             }
         }
         if (animate) popup.exitTransition = PopupExit(anchor, ::collapse)
-        binding.folderScrim.setOnClickListener { popup.dismiss() }
+        binding.folderScrim.setOnClickListener { popup.closeFolder() }
 
         // Renaming in the title brings up the keyboard, which covered a card
         // opened low on the screen, title and all. While it is up the card

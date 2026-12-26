@@ -63,6 +63,7 @@ import com.supernova.launcher.ui.LiveDragController
 import com.supernova.launcher.ui.WidgetController
 import com.supernova.launcher.ui.clampAnchor
 import com.supernova.launcher.ui.currentWorkspaceCanvas
+import com.supernova.launcher.ui.closeFolder
 import com.supernova.launcher.ui.dismissForAction
 import com.supernova.launcher.ui.describeIcon
 import com.supernova.launcher.ui.redescribeIcon
@@ -83,7 +84,9 @@ import com.supernova.launcher.data.LauncherItem
 import com.supernova.launcher.data.isLargeIcon
 import com.supernova.launcher.data.launchFollowing
 import com.supernova.launcher.data.LauncherRepository
+import com.supernova.launcher.data.NestedFolders
 import com.supernova.launcher.data.SystemApps
+import com.supernova.launcher.data.TabFolders
 import com.supernova.launcher.data.WorkspaceGeometry
 import com.supernova.launcher.databinding.ActivityLauncherBinding
 import com.supernova.launcher.databinding.DialogMoveToDrawerBinding
@@ -121,6 +124,7 @@ import com.supernova.launcher.ui.FolderMemberAdapter
 import com.supernova.launcher.ui.FolderTileSwipeHold
 import com.supernova.launcher.ui.FolderPopup
 import com.supernova.launcher.ui.FolderReorderDrag
+import com.supernova.launcher.ui.IntoFolder
 import com.supernova.launcher.ui.PausedIcon
 import com.supernova.launcher.ui.PendingStarts
 import com.supernova.launcher.ui.LauncherUiState
@@ -3273,7 +3277,7 @@ class LauncherActivity :
         }
         drag.activeItemPopup = null
         activeFolderPopup?.let {
-            if (animateFolder) it.dismiss() else it.dismissForAction(animate = false)
+            if (animateFolder) it.closeFolder() else it.dismissForAction(animate = false)
             closed = true
         }
         activeFolderPopup = null
@@ -5033,8 +5037,8 @@ class LauncherActivity :
     }
 
     // A tap in a home folder's card. A folder inside opens in the card's
-    // place (#369); Back then closes it, as a drawer folder's does.
-    private fun openFolderMember(anchor: View, member: LauncherItem, closeCard: () -> Unit) {
+    // place (#369); Back then returns to this one, as in the drawer.
+    private fun openFolderMember(member: LauncherItem, closeCard: () -> Unit, openInPlace: (LauncherItem) -> Unit) {
         // A swipe-to-open folder inside works as on home: a tap opens its
         // first app, and only a folder with nothing to launch opens (#438).
         val target = if (member.itemType == ItemType.FOLDER && member.swipeToOpen) {
@@ -5043,8 +5047,7 @@ class LauncherActivity :
             member
         }
         if (target.itemType == ItemType.FOLDER) {
-            closeCard()
-            showFolderPopup(anchor, target)
+            openInPlace(target)
         } else {
             if (viewModel.state.value.prefs.folderCloseOnLaunch) closeCard()
             launchItem(target)
@@ -5089,7 +5092,17 @@ class LauncherActivity :
     private fun onFolderTouched(folder: LauncherItem, down: Boolean) =
         folderPopup.onFolderTouched(if (down) viewModel.folderMembers(folder.id).size else 0, down)
 
-    private fun showFolderPopup(anchor: View, folder: LauncherItem) {
+    // Back out of a folder inside: the one it was opened from, as it is now
+    // (gone, if what was taken out of it left too little).
+    private fun returnToFolder(anchor: View, folderId: String, back: (() -> Unit)?) {
+        val folder = viewModel.state.value.model.items
+            .firstOrNull { it.id == folderId && it.itemType == ItemType.FOLDER } ?: return
+        if (viewModel.folderMembers(folderId).isEmpty()) return
+        showFolderPopup(anchor.takeIf { it.isAttachedToWindow } ?: binding.workspacePager, folder, back)
+    }
+
+    // back: what Back does in a folder opened from another; null closes it.
+    private fun showFolderPopup(anchor: View, folder: LauncherItem, back: (() -> Unit)? = null) {
         var folderAdapter: FolderMemberAdapter? = null
         var popup: android.widget.PopupWindow? = null
         // Moving an app inside the card, before it is taken out past the
@@ -5100,6 +5113,8 @@ class LauncherActivity :
         // menu used to float on over the home screen, its rows still aimed
         // at the closed folder.
         var memberMenu: SupernovaPopupMenu? = null
+        // A rename typed into the title is saved as the card closes.
+        var folderName = folder.label
 
         // The folder shows its members again once a change is saved - waited
         // for, not guessed at with a delay.
@@ -5111,13 +5126,17 @@ class LauncherActivity :
             }
         }
 
+        val openInPlace: (LauncherItem) -> Unit = {
+            popup?.dismissForAction()
+            showFolderPopup(anchor, it, back = { returnToFolder(anchor, folder.id, back) })
+        }
         val folderPrefs = viewModel.state.value.prefs
         val adapter = FolderMemberAdapter(
             appCatalog = viewModel.appCatalog(),
             showLabels = folderPrefs.folderLabels,
             labelPrefs = folderPrefs,
             iconScale = if (folderPrefs.folderMatchDesktop) folderPrefs.iconScale else folderPrefs.folderIconScale,
-            onClick = { openFolderMember(anchor, it) { popup?.dismissForAction() } },
+            onClick = { openFolderMember(it, { popup?.dismissForAction() }, openInPlace) },
             // An app in a home folder is a home icon like any other: its
             // menu while the finger is held, and a drag once it moves - to
             // another place in the folder, or out past the card's edge onto
@@ -5140,10 +5159,6 @@ class LauncherActivity :
         // Swipes work in the open folder too, as on the home screen: an
         // app's, and a folder inside's from its Edit sheet. A swipe-to-open
         // folder's swipe up opens it in place of this card.
-        val openInPlace: (LauncherItem) -> Unit = {
-            popup?.dismissForAction()
-            showFolderPopup(anchor, it)
-        }
         adapter.attachSwipe = { tile, member ->
             attachIconSwipe(tile, member, openFolder = openInPlace) {
                 if (viewModel.state.value.prefs.folderCloseOnLaunch) popup?.dismissForAction()
@@ -5182,7 +5197,11 @@ class LauncherActivity :
             animate = Animations.enabled(prefs),
             speed = Animations.factor(prefs),
             keepAboveScreenY = dockTopOnScreen(),
-            onRename = { viewModel.renameFolder(folder.id, it) },
+            onRename = {
+                folderName = it.trim()
+                viewModel.renameFolder(folder.id, it)
+            },
+            onBack = back?.let { { afterSave({ homeFolderNamed(folder.id, folderName) }, it) } },
             // The title row's overflow: Select apps and Sort, as the folder's
             // long-press has them. Opened by a tap, so modal at once, and the
             // card's touch interceptor closes it on a tap outside it.
@@ -5198,7 +5217,7 @@ class LauncherActivity :
                     // rename field could never summon the keyboard while it
                     // was up.
                     popup?.dismissForAction(animate = false)
-                    showFolderChecklist(folder, reopenAt = anchor)
+                    showFolderChecklist(folder, reopenAt = anchor, back = back)
                 }
                 menu.addRow(getString(R.string.sort), R.drawable.ic_menu_sort) {
                     // The folder's window covers the activity's, so its
@@ -5245,7 +5264,7 @@ class LauncherActivity :
             }
         }
         reorder = (popup?.contentView as? ViewGroup)?.let { content ->
-            FolderReorderDrag(content, adapter, { viewModel.state.value.prefs }) { order ->
+            FolderReorderDrag(content, adapter, { viewModel.state.value.prefs }, intoHomeFolder(::applied)) { order ->
                 viewModel.reorderFolder(folder.id, order)
             }
         }
@@ -5255,7 +5274,7 @@ class LauncherActivity :
 
     // The folder-popup Edit checklist: every visible app, checked = member.
     // Only a checklist opened inside the folder returns to the card.
-    private fun showFolderChecklist(folder: LauncherItem, reopenAt: View? = null) {
+    private fun showFolderChecklist(folder: LauncherItem, reopenAt: View? = null, back: (() -> Unit)? = null) {
         val apps = viewModel.visibleApps()
         if (apps.isEmpty()) return
         fun keyOf(pkg: String?, cls: String?, serial: Long) = "$serial/$pkg/$cls"
@@ -5286,11 +5305,43 @@ class LauncherActivity :
             val changed = added.isNotEmpty() || removed.isNotEmpty()
             val before = viewModel.folderMembers(folder.id)
             if (changed) viewModel.applyFolderChecklist(folder.id, added, removed)
-            if (reopenAt != null) reopenAfterChecklist(folder.id, reopenAt, before.takeIf { changed })
+            if (reopenAt != null) reopenAfterChecklist(folder.id, reopenAt, before.takeIf { changed }, back)
         }
     }
 
-    private fun reopenAfterChecklist(folderId: String, anchor: View, before: List<LauncherItem>?) {
+    private fun intoHomeFolder(applied: (com.supernova.launcher.data.LauncherModel) -> Unit) = IntoFolder(
+        accepts = { itemId, folderId ->
+            val items = viewModel.state.value.model.items
+            items.firstOrNull { it.id == itemId }?.let { NestedFolders.canHold(items, folderId, it) } == true
+        },
+        onDropped = { itemId, folderId ->
+            val before = viewModel.state.value.model
+            viewModel.moveIntoFolder(itemId, folderId)
+            applied(before)
+        }
+    )
+
+    // Whether a rename is in; a folder gone since has none to wait for.
+    private fun homeFolderNamed(id: String, name: String): Boolean =
+        viewModel.state.value.model.items.none { it.id == id && it.label != name }
+
+    private fun drawerFolderNamed(id: String, name: String): Boolean =
+        viewModel.drawerFolderGroups().none { it.id == id && it.name != name }
+
+    // Once what was just changed is saved, or at once when it already is.
+    private fun afterSave(saved: () -> Boolean, then: () -> Unit) {
+        lifecycleScope.launch {
+            withTimeoutOrNull(FOLDER_SAVE_WAIT_MS) { viewModel.state.first { saved() } }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) then()
+        }
+    }
+
+    private fun reopenAfterChecklist(
+        folderId: String,
+        anchor: View,
+        before: List<LauncherItem>?,
+        back: (() -> Unit)?
+    ) {
         lifecycleScope.launch {
             if (before != null) {
                 withTimeoutOrNull(FOLDER_SAVE_WAIT_MS) {
@@ -5300,12 +5351,7 @@ class LauncherActivity :
             // Let the dialog release its window before opening the card.
             binding.root.post {
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@post
-                val current = viewModel.state.value.model.items.firstOrNull {
-                    it.id == folderId && it.itemType == ItemType.FOLDER
-                } ?: return@post
-                if (viewModel.folderMembers(folderId).isEmpty()) return@post
-                val target = anchor.takeIf { it.isAttachedToWindow } ?: binding.workspacePager
-                showFolderPopup(target, current)
+                returnToFolder(anchor, folderId, back)
             }
         }
     }
@@ -5356,7 +5402,12 @@ class LauncherActivity :
 
     // Drawer folders (FOLDER-type groups): the same popup chrome fed from
     // LaunchableApps via transient items - nothing here touches the model.
-    private fun showDrawerFolderPopup(anchor: View, group: DrawerGroup, members: List<LaunchableApp>) {
+    private fun showDrawerFolderPopup(
+        anchor: View,
+        group: DrawerGroup,
+        members: List<LaunchableApp>,
+        back: (() -> Unit)? = null
+    ) {
         val prefs = viewModel.state.value.prefs
         // Its apps, and the drawer folders inside it (#229) as folder tiles.
         val held = HashMap<String, DrawerGroup>()
@@ -5375,10 +5426,10 @@ class LauncherActivity :
             iconScale = if (prefs.folderMatchDesktop) prefs.iconScale else prefs.folderIconScale,
             onClick = { item ->
                 // A folder inside opens in this card's place; Back then
-                // closes it, not back to this one.
+                // returns to this one.
                 val child = held[item.id]
                 if (child != null || viewModel.state.value.prefs.folderCloseOnLaunch) popup?.dismissForAction()
-                child?.let { showDrawerFolderPopup(anchor, it, viewModel.drawerFolderApps(it)) }
+                openDrawerFolderInside(anchor, child) { returnToDrawerFolder(anchor, group.id, back) }
                 item.toLaunchableApp()?.let { launchApp(it) }
             },
             // As in a home folder, a drag reorders inside the card and
@@ -5442,6 +5493,7 @@ class LauncherActivity :
             animate = Animations.enabled(prefs),
             speed = Animations.factor(prefs),
             onRename = { newName -> groupName = viewModel.renameGroup(group, newName) },
+            onBack = back?.let { { afterSave({ drawerFolderNamed(group.id, groupName) }, it) } },
             onMenu = {
                 // The group editor rewrites the members pref; the drawer
                 // rebuilds from the emission, so close the stale popup.
@@ -5470,18 +5522,54 @@ class LauncherActivity :
         // app held there, the drag it becomes, and the press that closes its
         // menu once modal (without also launching the app it lands on).
         popup?.let { window -> window.setTouchInterceptor { _, ev -> drag.routeGesture(ev, window) } }
-        reorder = drawerFolderDrag(popup, adapter, group)
+        // Dropped into a folder inside: what is left, and that folder with it.
+        reorder = drawerFolderDrag(popup, adapter, group) { key, childId ->
+            moveToDrawerFolder(key, group.id, childId) { current ->
+                held.clear()
+                heldIcons.clear()
+                adapter.submit(drawerFolderItems(current, viewModel.drawerFolderApps(current), held))
+            }
+        }
         activeFolderPopup = popup
         activeFolderAdapter = adapter
+    }
+
+    private fun moveToDrawerFolder(key: String, fromId: String, toId: String, onSaved: (DrawerGroup) -> Unit) {
+        viewModel.moveToDrawerFolder(key, fromId, toId)
+        fun now(id: String) = viewModel.drawerFolderGroups().firstOrNull { it.id == id }
+        afterSave({ now(toId)?.members?.contains(key) != false }) { now(fromId)?.let(onSaved) }
+    }
+
+    private fun openDrawerFolderInside(anchor: View, group: DrawerGroup?, back: () -> Unit) {
+        if (group != null) showDrawerFolderPopup(anchor, group, viewModel.drawerFolderApps(group), back)
+    }
+
+    private fun returnToDrawerFolder(anchor: View, groupId: String, back: (() -> Unit)?) {
+        val group = viewModel.drawerFolderGroups().firstOrNull { it.id == groupId } ?: return
+        showDrawerFolderPopup(
+            anchor.takeIf { it.isAttachedToWindow } ?: binding.workspacePager,
+            group, viewModel.drawerFolderApps(group), back
+        )
     }
 
     private fun drawerFolderDrag(
         popup: android.widget.PopupWindow?,
         adapter: FolderMemberAdapter,
-        group: DrawerGroup
+        group: DrawerGroup,
+        onDropped: (key: String, childId: String) -> Unit
     ): FolderReorderDrag? {
         val content = popup?.contentView as? ViewGroup ?: return null
-        return FolderReorderDrag(content, adapter, { viewModel.state.value.prefs }) { order ->
+        // The members' ids are their keys in the group.
+        val into = IntoFolder(
+            accepts = { key, childKey ->
+                val folders = viewModel.drawerFolderGroups()
+                val child = folders.firstOrNull { it.id == TabFolders.idOf(childKey) }
+                val moving = TabFolders.idOf(key)?.let { id -> folders.firstOrNull { it.id == id } }
+                child != null && (moving == null || TabFolders.canHold(child, moving, folders))
+            },
+            onDropped = { key, childKey -> TabFolders.idOf(childKey)?.let { onDropped(key, it) } }
+        )
+        return FolderReorderDrag(content, adapter, { viewModel.state.value.prefs }, into) { order ->
             viewModel.reorderDrawerFolder(group.id, order)
         }
     }

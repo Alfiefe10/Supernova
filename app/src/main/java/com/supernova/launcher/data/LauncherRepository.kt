@@ -414,7 +414,9 @@ class LauncherRepository(private val context: Context) {
         mutate { current ->
             val moving = current.items.firstOrNull { it.id == itemId } ?: return@mutate current
             if (!NestedFolders.canHold(current.items, folderId, moving)) return@mutate current
-            moveIntoFolderModel(current, moving, folderId)
+            val moved = moveIntoFolderModel(current, moving, folderId)
+            // The folder it came out of may be left with too little.
+            if (moving.container == ContainerType.FOLDER) withSparseFolderDissolved(moved, moving.folderId) else moved
         }
     }
 

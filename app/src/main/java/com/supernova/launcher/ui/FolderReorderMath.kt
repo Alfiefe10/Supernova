@@ -38,6 +38,15 @@ internal object FolderReorderMath {
         ).position
     }
 
+    // Whether a picture centred at (x, y) sits on a folder's tile, label
+    // included, away from its sides: a drop there goes into the folder, one
+    // nearer a side beside it.
+    fun onMiddle(tile: Slot, x: Float, y: Float): Boolean =
+        abs(x - (tile.left + tile.right) / 2f) <= (tile.right - tile.left) * MIDDLE_ZONE && y in tile.top..<tile.bottom
+
+    // Half the middle's width, as a share of the tile; the dock's is the same.
+    private const val MIDDLE_ZONE = 0.3f
+
     // How far v lies outside [start, end); 0 inside.
     private fun gap(v: Float, start: Float, end: Float): Float = when {
         v < start -> start - v

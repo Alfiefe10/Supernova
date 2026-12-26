@@ -16,6 +16,17 @@ object DrawerGroupOrder {
         return group.copy(memberOrder = ranked + queue, smart = false)
     }
 
+    // A member moved from one drawer folder to another. Picking a smart
+    // folder's apps makes it the user's, here as in Select apps.
+    fun moved(groups: List<DrawerGroup>, key: String, fromId: String, toId: String): List<DrawerGroup> =
+        groups.map { group ->
+            when (group.id) {
+                fromId -> group.copy(members = group.members - key, smart = false)
+                toId -> group.copy(members = group.members + key, smart = false)
+                else -> group
+            }
+        }
+
     fun <T> orderedMembers(group: DrawerGroup, items: List<T>, key: (T) -> String): List<T> {
         if (group.memberOrder.isEmpty() || group.type != DrawerGroupType.FOLDER) return items
         val ranks = group.memberOrder.withIndex().associate { it.value to it.index }

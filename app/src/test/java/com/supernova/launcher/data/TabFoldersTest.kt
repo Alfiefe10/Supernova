@@ -3,6 +3,7 @@ package com.supernova.launcher.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,5 +165,17 @@ class TabFoldersTest {
         val a = DrawerGroup("A", setOf(TabFolders.keyOf("b")), id = "a", type = DrawerGroupType.FOLDER)
         val b = DrawerGroup("B", setOf(TabFolders.keyOf("a")), id = "b", type = DrawerGroupType.FOLDER)
         assertEquals(listOf("B"), FolderPlaces.paths(a, listOf(a, b)))
+    }
+
+    @Test
+    fun aMemberMovedLeavesOneFolderForTheOther() {
+        val outer = DrawerGroup("Outer", setOf("0/a/A", "0/b/B"), type = DrawerGroupType.FOLDER, id = "o", smart = true)
+        val inner = DrawerGroup("Inner", setOf("0/c/C"), type = DrawerGroupType.FOLDER, id = "i")
+        val other = DrawerGroup("Other", setOf("0/a/A"), type = DrawerGroupType.FOLDER, id = "x")
+        val moved = DrawerGroupOrder.moved(listOf(outer, inner, other), "0/a/A", "o", "i").associateBy { it.id }
+        assertEquals(setOf("0/b/B"), moved.getValue("o").members)
+        assertFalse(moved.getValue("o").smart)
+        assertEquals(setOf("0/c/C", "0/a/A"), moved.getValue("i").members)
+        assertSame(other, moved.getValue("x"))
     }
 }

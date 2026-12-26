@@ -1474,6 +1474,12 @@ class LauncherViewModel(
         editGroup(id) { DrawerGroupOrder.reorderMembers(it, keys) }
     }
 
+    fun moveToDrawerFolder(key: String, fromId: String, toId: String) {
+        viewModelScope.launch {
+            preferences.updateDrawerGroups { groups -> DrawerGroupOrder.moved(groups, key, fromId, toId) }
+        }
+    }
+
     // Like any edit, it makes a smart folder the user's: regenerating the
     // smart ones would otherwise put the folder back without the choice.
     fun setGroupKeepInMain(group: DrawerGroup, keep: Boolean) {
