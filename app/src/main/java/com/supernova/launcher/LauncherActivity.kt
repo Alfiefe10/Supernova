@@ -146,6 +146,7 @@ import com.supernova.launcher.ui.theme.AccentColor
 import com.supernova.launcher.ui.theme.ThemeEngine
 import com.supernova.launcher.widget.WidgetResizeFrame
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -751,6 +752,7 @@ class LauncherActivity :
                 refreshPreviewsSoon()
             }
             override fun removePage(page: Int) {
+                if (previewsRefresh?.isActive == true) return
                 if (com.supernova.launcher.ui.DesktopLock.refused(this@LauncherActivity, viewModel)) return
                 if (viewModel.workspaceItems(page).isEmpty()) {
                     viewModel.removePage(page)
@@ -760,11 +762,13 @@ class LauncherActivity :
                 refreshPreviewsSoon()
             }
             override fun movePage(from: Int, to: Int) {
+                if (previewsRefresh?.isActive == true) return
                 if (com.supernova.launcher.ui.DesktopLock.refused(this@LauncherActivity, viewModel)) return
                 viewModel.movePage(from, to)
                 refreshPreviewsSoon()
             }
             override fun setDefaultPage(page: Int) {
+                if (previewsRefresh?.isActive == true) return
                 if (com.supernova.launcher.ui.DesktopLock.refused(this@LauncherActivity, viewModel)) return
                 viewModel.setDefaultPage(page)
                 refreshPreviewsSoon()
@@ -773,8 +777,13 @@ class LauncherActivity :
     }
 
     // Page ops round-trip through DataStore; rebuild once the model lands.
+    // Until then the thumbnails still have the old page numbers, so a second
+    // tap on one is ignored: it would act on another page.
+    private var previewsRefresh: Job? = null
+
     private fun refreshPreviewsSoon() {
-        lifecycleScope.launch {
+        previewsRefresh?.cancel()
+        previewsRefresh = lifecycleScope.launch {
             delay(200)
             if (desktopPreviews.isShowing) desktopPreviews.rebuild()
         }
