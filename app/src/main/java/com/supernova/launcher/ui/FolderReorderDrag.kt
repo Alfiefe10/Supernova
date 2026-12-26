@@ -151,7 +151,9 @@ class FolderReorderDrag(
     // none while it is outside the card.
     private fun aim() {
         val id = itemId ?: return
-        folder.aim(id, layer.visualRect().takeIf { inside })
+        folder.aim(id, layer.carriedRect().takeIf { inside })
+        // Small enough to leave the folder it would go into in sight.
+        layer.shrink(folder.middle != null, Animations.duration(prefs(), PICKUP_MS))
         val from = adapter.positionOf(id)
         val to = if (inside && folder.middle == null) slotAt(grid, lastX, lastY) else -1
         val next = if (from >= 0 && to >= 0 && to != from) to else -1

@@ -59,6 +59,7 @@ class DragLayer @JvmOverloads constructor(
     private var grabX = 0f
     private var grabY = 0f
     private var liveScale = 1f
+    private var shrunk = false
     private var settling = false
     // What the settle in flight runs once its picture has landed.
     private var onSettled: (() -> Unit)? = null
@@ -97,6 +98,7 @@ class DragLayer @JvmOverloads constructor(
         bitmapWidth = bitmap.width - 2 * outset
         bitmapHeight = bitmap.height - 2 * outset
         liveScale = scale
+        shrunk = false
         val fingerX = fingerRawX - origin[0]
         val fingerY = fingerRawY - origin[1]
         if (source != null && source.width() > 0 && source.height() > 0) {
@@ -148,11 +150,25 @@ class DragLayer @JvmOverloads constructor(
         view.y = fingerRawY - origin[1] - grabY
     }
 
+    // Smaller while it is over what will take it, which it would hide.
+    fun shrink(small: Boolean, durationMs: Long) {
+        val view = dragView ?: return
+        if (settling || small == shrunk) return
+        shrunk = small
+        val scale = if (small) SHRUNK_SCALE else liveScale
+        view.animate().scaleX(scale).scaleY(scale).setDuration(durationMs).start()
+    }
+
     // The picture's on-screen rect, scale included. Cell maths works from this
     // rather than from the finger, so an item lands where it is seen.
-    fun visualRect(): RectF? {
+    fun visualRect(): RectF? = dragView?.let { rectAt(it.scaleX) }
+
+    // The same at the size it is carried at, however it is shrunk just now:
+    // what it is over must not change because it shrank there.
+    fun carriedRect(): RectF? = rectAt(liveScale)
+
+    private fun rectAt(scale: Float): RectF? {
         val view = dragView ?: return null
-        val scale = view.scaleX
         val left = origin[0] + view.x + grabX * (1f - scale)
         val top = origin[1] + view.y + grabY * (1f - scale)
         return RectF(left, top, left + bitmapWidth * scale, top + bitmapHeight * scale)
@@ -229,6 +245,7 @@ class DragLayer @JvmOverloads constructor(
     private companion object {
         const val SHADOW_DP = 10f
         const val CONSUME_SCALE = 0.25f
+        const val SHRUNK_SCALE = 0.6f
     }
 }
 
