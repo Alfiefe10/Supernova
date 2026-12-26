@@ -12,8 +12,8 @@ import kotlin.math.roundToInt
 object WorkspaceGeometry {
 
     private const val EPSILON = 0.08f
-    // In half cells: 0.1 is a twentieth of a cell either way.
-    private const val ALIGN_TOLERANCE = 0.1f
+    // A twentieth of a cell either way.
+    private const val ALIGN_TOLERANCE = 0.05f
 
     // widgetOverlap pref, pushed from the ViewModel's prefs collector. When
     // set, space occupied by a widget counts as free, so items can be placed
@@ -27,6 +27,11 @@ object WorkspaceGeometry {
     // auto-place new apps and pins stay strict.
     @Volatile
     var allowPlacementOverlap: Boolean = false
+
+    // subgrid pref, pushed the same way. When off, an icon between two cells
+    // doesn't fit the grid: the middle of 5 columns is a half cell on 6.
+    @Volatile
+    var allowHalfCells: Boolean = true
 
     data class CellRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
@@ -60,14 +65,24 @@ object WorkspaceGeometry {
     // grid, takes its old cell where that is inside and free, else the
     // nearest free one. Edits then save what is shown.
 
-    private class FitCache(val model: LauncherModel, val cols: Int, val rows: Int, val result: LauncherModel)
+    private class FitCache(
+        val model: LauncherModel,
+        val cols: Int,
+        val rows: Int,
+        val halfCells: Boolean,
+        val result: LauncherModel
+    ) {
+        fun isFor(m: LauncherModel, c: Int, r: Int, half: Boolean) =
+            model === m && cols == c && rows == r && halfCells == half
+    }
 
     @Volatile
     private var fitCache: FitCache? = null
 
-    fun fitted(model: LauncherModel, cols: Int, rows: Int): LauncherModel {
-        fitCache?.let { if (it.model === model && it.cols == cols && it.rows == rows) return it.result }
-        val misfits = model.items.filter { it.container == ContainerType.WORKSPACE && !fits(it, cols, rows) }
+    // halfCells: what draws a page passes the subgrid of the prefs it draws.
+    fun fitted(model: LauncherModel, cols: Int, rows: Int, halfCells: Boolean = allowHalfCells): LauncherModel {
+        fitCache?.let { if (it.isFor(model, cols, rows, halfCells)) return it.result }
+        val misfits = model.items.filter { it.container == ContainerType.WORKSPACE && !fits(it, cols, rows, halfCells) }
         val result = if (misfits.isEmpty()) {
             model
         } else {
@@ -85,31 +100,33 @@ object WorkspaceGeometry {
             }
             model.copy(items = model.items.map { placed[it.id] ?: it })
         }
-        fitCache = FitCache(model, cols, rows, result)
+        fitCache = FitCache(model, cols, rows, halfCells, result)
         return result
     }
 
     private fun inBounds(r: CellRect, cols: Int, rows: Int): Boolean =
         r.left > -EPSILON && r.top > -EPSILON && r.right < cols + EPSILON && r.bottom < rows + EPSILON
 
-    // On a cell or a half cell, as every drop snaps.
-    private fun aligned(center: Float): Boolean {
-        val halves = (center - 0.5f) * 2f
-        return kotlin.math.abs(halves - halves.roundToInt()) < ALIGN_TOLERANCE
+    // On a cell, or a half cell with subgrid on, as every drop snaps.
+    private fun aligned(center: Float, halfCells: Boolean): Boolean {
+        val step = if (halfCells) 0.5f else 1f
+        val steps = (center - 0.5f) / step
+        return kotlin.math.abs(steps - steps.roundToInt()) * step < ALIGN_TOLERANCE
     }
 
-    private fun fits(item: LauncherItem, cols: Int, rows: Int): Boolean {
+    private fun fits(item: LauncherItem, cols: Int, rows: Int, halfCells: Boolean): Boolean {
         val x = item.workspaceX
         val y = item.workspaceY
         return inBounds(itemRect(item, cols, rows), cols, rows) &&
             (item.itemType == ItemType.WIDGET || x == null || y == null ||
-                onOwnGrid(x * cols, item.cellX, item.spanX) && onOwnGrid(y * rows, item.cellY, item.spanY))
+                onOwnGrid(x * cols, item.cellX, item.spanX, halfCells) &&
+                onOwnGrid(y * rows, item.cellY, item.spanY, halfCells))
     }
 
     // A spot set on this grid sits on its cells and by its own cell (the
     // top-left one of a large icon).
-    private fun onOwnGrid(center: Float, cell: Int, span: Int): Boolean =
-        aligned(center - (span - 1) / 2f) && kotlin.math.abs(center - span / 2f - cell) <= 0.5f + EPSILON
+    private fun onOwnGrid(center: Float, cell: Int, span: Int, halfCells: Boolean): Boolean =
+        aligned(center - (span - 1) / 2f, halfCells) && kotlin.math.abs(center - span / 2f - cell) <= 0.5f + EPSILON
 
     private fun refit(item: LauncherItem, taken: List<CellRect>, cols: Int, rows: Int): LauncherItem {
         val rect = itemRect(item, cols, rows)

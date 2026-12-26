@@ -55,6 +55,28 @@ class WorkspaceFitTest {
     }
 
     @Test
+    fun aRowFrom5ColumnsLandsOnWholeCells() {
+        val m = model(*Array(5) { icon("$it", it, 2, 5, 6) })
+        // The middle of 5 columns is on a half cell of 6 and of 4.
+        val on6 = WorkspaceGeometry.fitted(m, 6, 6, halfCells = false)
+        assertEquals((0..4).map { it to 2 }, on6.items.map { it.cellX to it.cellY })
+        on6.items.forEach { assertEquals((it.cellX + 0.5f) / 6, it.workspaceX!!, 0.0001f) }
+        val on4 = WorkspaceGeometry.fitted(m, 4, 6, halfCells = false)
+        on4.items.forEach { assertEquals((it.cellX + 0.5f) / 4, it.workspaceX!!, 0.0001f) }
+        assertEquals(5, on4.items.map { it.cellX to it.cellY }.distinct().size)
+        // Back on 5 columns every icon is where it was.
+        assertSame(m, WorkspaceGeometry.fitted(m, 5, 6, halfCells = false))
+    }
+
+    @Test
+    fun aHalfCellSpotStaysWithSubgridOn() {
+        val m = model(icon("a", 2, 1, 6, 6).copy(workspaceX = 0.5f))
+        assertSame(m, WorkspaceGeometry.fitted(m, 6, 6, halfCells = true))
+        val fitted = WorkspaceGeometry.fitted(m, 6, 6, halfCells = false)
+        assertEquals(2.5f / 6, fitted.items.first().workspaceX!!, 0.0001f)
+    }
+
+    @Test
     fun aTakenCellSendsTheIconToAFreeOne() {
         val m = model(icon("a", 2, 1, 5, 6), icon("b", 2, 1, 6, 6))
         val fitted = WorkspaceGeometry.fitted(m, 5, 6)

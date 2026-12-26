@@ -242,6 +242,7 @@ class LauncherViewModel(
             preferences.flow.collect { prefs -> lookRefresh.withLock {
                 WorkspaceGeometry.allowWidgetOverlap = prefs.widgetOverlap
                 WorkspaceGeometry.allowPlacementOverlap = prefs.overlapWhenPlacing
+                WorkspaceGeometry.allowHalfCells = prefs.subgrid
                 val packChanged = prefs.iconPack != appliedIconPack
                 val shapeChanged = prefs.iconShape != appliedIconShape ||
                     prefs.iconShapeCustom != appliedIconShapeCustom

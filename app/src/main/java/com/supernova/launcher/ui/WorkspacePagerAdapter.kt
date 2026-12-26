@@ -346,7 +346,8 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
     }
 
     private fun pageSignature(state: LauncherUiState, page: Int): String {
-        val pageItems = WorkspaceGeometry.fitted(state.model, state.prefs.gridCols, state.prefs.gridRows).items
+        val pageItems = WorkspaceGeometry
+            .fitted(state.model, state.prefs.gridCols, state.prefs.gridRows, state.prefs.subgrid).items
             .filter { it.container == ContainerType.WORKSPACE && it.page == page }
         // The page adds its items in list order, which is their stacking where
         // they overlap, so a Bring to front or Send to back rebinds it.
@@ -513,7 +514,7 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
 
             // As fitted to the grid in use: after a grid change, an item that
             // no longer lines up shows on a free cell (WorkspaceGeometry.fitted).
-            val pageItems = WorkspaceGeometry.fitted(state.model, cols, rows).items
+            val pageItems = WorkspaceGeometry.fitted(state.model, cols, rows, state.prefs.subgrid).items
                 .filter { it.container == ContainerType.WORKSPACE && it.page == page }
             pageItems.forEach { item ->
                 val child = host.viewForItem(item)
