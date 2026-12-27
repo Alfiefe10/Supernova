@@ -158,6 +158,11 @@ class WidgetStackView(context: Context) : LinearLayout(context) {
                 if (view.parent !== frame) {
                     (view.parent as? ViewGroup)?.removeView(view)
                     frame.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+                    // A widget just dropped on the stack comes in hidden, as
+                    // the drag left it (its drag's restore is 400ms off), and
+                    // the stack stood empty until then.
+                    view.animate().cancel()
+                    view.alpha = 1f
                 }
             }
             members.clear()
