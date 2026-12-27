@@ -182,6 +182,34 @@ class BackupRoundTripTest {
         )
     )
 
+    // A widget stack, its own options set, goes through a backup whole.
+    private val sampleStack = LauncherItem(
+        id = "stack",
+        itemType = ItemType.WIDGET,
+        spanX = 2,
+        spanY = 2,
+        appWidgetId = 43,
+        widgetProvider = "com.w/com.w.Provider",
+        stackedWidgets = listOf(StackedWidget("member", 44, "com.v/com.v.Provider", "Weather", 10L)),
+        stackShown = 1,
+        stackOptions = StackOptions(
+            name = "Morning", showName = true, swipe = WidgetStackSwipe.VERTICAL, loop = true,
+            dots = false, rotateSeconds = 30, smartRotate = true
+        )
+    )
+
+    // And a widget card holding one.
+    private val sampleStackCard = com.supernova.launcher.feed.FeedCard(
+        id = "card",
+        featuredType = "WIDGET",
+        featuredTarget = "45",
+        appWidgetId = 45,
+        widgetProvider = "com.w/com.w.Provider",
+        stackedWidgets = listOf(StackedWidget("cardMember", 46, "com.v/com.v.Provider", "Clock")),
+        stackShown = 1,
+        stackOptions = StackOptions(name = "Feed", rotateSeconds = 60)
+    )
+
     private fun sampleModel() = LauncherModel(
         version = CURRENT_MODEL_VERSION,
         items = listOf(
@@ -239,10 +267,10 @@ class BackupRoundTripTest {
                 intentUri = "intent:#Intent;component=com.x/.Act;end",
                 iconBase64 = "AAAA"
             )
-        ) + editedShortcut,
+        ) + editedShortcut + sampleStack,
         pageCount = 3,
         defaultPage = 1
-    )
+    ).copy(feedCards = listOf(sampleStackCard))
 
     @Test
     fun backupPayloadRoundTripsEveryField() {

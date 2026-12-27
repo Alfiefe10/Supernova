@@ -1,12 +1,8 @@
 package com.supernova.launcher.ui
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
 // A widget stack's swipe. The stream is the stack's only once it is clearly
@@ -23,19 +19,13 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
     var swiping = false
         private set
 
-    // How far the widget in view has moved along the axis, and the widget
-    // coming in beside it (-1 none).
-    var offset = 0f
-        private set
-    var target = -1
-        private set
+    private val motion: WidgetStackMotion get() = stack.motion
 
     private var deciding = false
     private var downX = 0f
     private var downY = 0f
     private var dragOrigin = 0f
     private var velocity: VelocityTracker? = null
-    private var settle: ValueAnimator? = null
 
     private val config = ViewConfiguration.get(stack.context)
     private val touchSlop = config.scaledTouchSlop
@@ -51,7 +41,7 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 deciding = false
                 velocity = velocity.recycled()
-                stack.warmNeighbours(false)
+                stack.pressed(false)
             }
         }
         return swiping
@@ -74,30 +64,28 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
 
     // Back at rest at once: a settle under way lands where it was going.
     fun reset() {
-        settle?.let {
-            settle = null
-            it.end()
-        }
+        motion.end()
         deciding = false
         swiping = false
-        offset = 0f
-        target = -1
+        motion.offset = 0f
+        motion.target = -1
         velocity = velocity.recycled()
         stack.place(0f, -1)
     }
 
     private fun onDown(ev: MotionEvent) {
-        // A press on a stack still settling finishes the settle.
-        settle?.let {
-            settle = null
-            it.end()
-        }
+        // A press on a stack still settling (or gliding, or peeking)
+        // finishes it.
+        motion.end()
         downX = ev.x
         downY = ev.y
         deciding = true
-        stack.warmNeighbours(true)
+        stack.pressed(true)
         velocity = velocity.recycled() ?: VelocityTracker.obtain().also { it.addMovement(ev) }
-        if (stack.horizontal) stack.parent?.requestDisallowInterceptTouchEvent(true)
+        // On the home screen across, the pager would take it at its slop; a
+        // feed card's list never scrolls sideways, and holds still for one
+        // up and down (FeedRecyclerView).
+        if (stack.horizontal && !stack.inList) stack.parent?.requestDisallowInterceptTouchEvent(true)
     }
 
     private fun decide(ev: MotionEvent) {
@@ -123,7 +111,6 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
         }
     }
 
-
     private fun start(ev: MotionEvent) {
         deciding = false
         swiping = true
@@ -146,9 +133,9 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
         val direction = (if (distance < 0) 1 else -1) * stack.forward
         val next = stackNeighbour(stack.shown, stack.count, stack.loop, direction)
         // No widget that way: the stack stays put, as at a list's end.
-        offset = if (next < 0) 0f else distance.coerceIn(-size, size)
-        target = if (offset == 0f) -1 else next
-        stack.place(offset, target)
+        motion.offset = if (next < 0) 0f else distance.coerceIn(-size, size)
+        motion.target = if (motion.offset == 0f) -1 else next
+        stack.place(motion.offset, motion.target)
     }
 
     private fun finish(cancelled: Boolean) {
@@ -157,7 +144,8 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
         val speed = tracker?.let { if (stack.horizontal) it.xVelocity else it.yVelocity } ?: 0f
         velocity = velocity.recycled()
         val size = stack.extent.toFloat()
-        val goingTo = target
+        val goingTo = motion.target
+        val offset = motion.offset
         val flung = abs(speed) > minFling * FLING_FACTOR && (speed < 0) == (offset < 0)
         val far = abs(offset) > size * COMMIT_FRACTION
         val commit = !cancelled && goingTo >= 0 && offset != 0f && (far || flung)
@@ -166,42 +154,14 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
             offset < 0 -> -size
             else -> size
         }
-        settleTo(end) {
+        motion.settleTo(end) {
             swiping = false
-            offset = 0f
-            target = -1
-            if (commit) stack.show(goingTo) else stack.place(0f, -1)
+            motion.offset = 0f
+            motion.target = -1
+            if (commit) stack.show(goingTo, byHand = true)
+            stack.pressed(false)
         }
     }
-
-    private fun settleTo(end: Float, done: () -> Unit) {
-        val distance = abs(end - offset)
-        val extent = stack.extent
-        if (!stack.animationsOn() || distance < 1f || extent <= 0) {
-            done()
-            return
-        }
-        val share = (distance / extent).coerceIn(MIN_SETTLE_SHARE, 1f)
-        settle = ValueAnimator.ofFloat(offset, end).apply {
-            duration = (SETTLE_MS * share).toLong()
-            interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                offset = it.animatedValue as Float
-                stack.place(offset, target)
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                private var ended = false
-                override fun onAnimationEnd(animation: Animator) {
-                    if (ended) return
-                    ended = true
-                    settle = null
-                    done()
-                }
-            })
-            start()
-        }
-    }
-
 
     private companion object {
         // Past this share of the stack's size, or flung, a swipe goes on to
@@ -209,8 +169,6 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
         const val COMMIT_FRACTION = 0.3f
         const val FLING_FACTOR = 4
         const val VELOCITY_UNITS = 1000
-        const val SETTLE_MS = 260L
-        const val MIN_SETTLE_SHARE = 0.35f
     }
 }
 

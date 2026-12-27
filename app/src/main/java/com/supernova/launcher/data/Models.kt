@@ -120,7 +120,10 @@ data class LauncherItem(
     val stackedWidgets: List<StackedWidget> = emptyList(),
     // Widgets only: which of the stack's widgets is up, 0 being the item's
     // own. Kept so the stack comes back on the widget it was left on.
-    val stackShown: Int = 0
+    val stackShown: Int = 0,
+    // Widgets only, a stack's own options from Edit stack (its name, swipe,
+    // dots, rotation). Null: none set, every one follows its setting.
+    val stackOptions: StackOptions? = null
 ) {
     // The label as drawn under the icon. A folder's hidden one is blank, not
     // gone, so it keeps its line and the icon stays level with its row.
@@ -138,6 +141,30 @@ data class StackedWidget(
     val label: String = "",
     val userSerial: Long = 0L
 )
+
+// A widget stack's own options, set in Edit stack. A null swipe, loop or
+// dots follows its setting (Widget stack swipe, Loop widget stacks, Widget
+// stack dots). Shared by home-screen stacks and feed-card stacks.
+@Serializable
+data class StackOptions(
+    // The stack's name: what a screen reader and Edit stack call it, and its
+    // label when showName is on. Blank: none, the widgets' own names serve.
+    val name: String = "",
+    // A label under the widgets: the stack's name, or the widget in view's.
+    val showName: Boolean = false,
+    val swipe: WidgetStackSwipe? = null,
+    val loop: Boolean? = null,
+    val dots: Boolean? = null,
+    // Auto-rotate: on to the next widget every this many seconds while the
+    // home screen is in view. 0 is off.
+    val rotateSeconds: Int = 0,
+    // Smart rotate: the widget of an app playing media comes into view.
+    val smartRotate: Boolean = false
+) {
+    companion object {
+        val DEFAULT = StackOptions()
+    }
+}
 
 // Per-app customization, keyed "userSerial/pkg/cls" in LauncherModel: the
 // drawer entry's. A placed copy of the app draws its icon too unless it has
@@ -265,6 +292,12 @@ data class LauncherPrefs(
     val widgetStackSwipe: WidgetStackSwipe = WidgetStackSwipe.HORIZONTAL,
     // Past a stack's last widget comes its first again, and back.
     val widgetStackLoop: Boolean = false,
+    // The dots on a stack that show how many widgets it has. Drawn in the
+    // page indicator's style and color, and hidden with it when it hides.
+    val widgetStackDots: Boolean = true,
+    // A tick as a swipe lands on a stack's next widget, and as a widget held
+    // over another offers to stack.
+    val widgetStackHaptics: Boolean = true,
     val drawerStyle: DrawerStyle = DrawerStyle.VERTICAL_GRID,
     // 0 = derive from screen width (the pre-setting behavior).
     val drawerColumns: Int = 0,

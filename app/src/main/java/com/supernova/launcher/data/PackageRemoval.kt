@@ -19,7 +19,10 @@ internal object PackageRemoval {
             stack.id to WidgetStacks.mapMembers(stack) { member -> member.takeUnless { gone(it.widgetProvider) } }
         }
         val withStacks = current.copy(
-            items = current.items.mapNotNull { item -> if (item.id in stacks) stacks[item.id] else item }
+            items = current.items.mapNotNull { item -> if (item.id in stacks) stacks[item.id] else item },
+            // A card's stack loses them too; its last widget stays, as a
+            // card's own widget always has (the card shows it can't).
+            feedCards = CardStacks.mapCards(current) { member -> member.takeUnless { gone(it.widgetProvider) } }
         )
         val removed = withStacks.items.filter { item ->
             when (item.itemType) {

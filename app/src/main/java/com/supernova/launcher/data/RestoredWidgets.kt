@@ -10,7 +10,9 @@ internal object RestoredWidgets {
     fun needingRebind(model: LauncherModel): Int =
         model.items.filter { it.itemType == ItemType.WIDGET }
             .sumOf { item -> WidgetStacks.members(item).count { it.appWidgetId == null } } +
-            model.feedCards.count { it.widgetProvider != null && it.appWidgetId == null }
+            model.feedCards.sumOf { card ->
+                CardStacks.members(card).count { it.widgetProvider != null && it.appWidgetId == null }
+            }
 
     // Android's own restore (WidgetHostRestore) re-bound every widget under a
     // new id and had its app move the settings across, so a layout saved with
@@ -38,9 +40,8 @@ internal object RestoredWidgets {
                         ?: item
                 }
             },
-            feedCards = model.feedCards.map { card ->
-                card.copy(appWidgetId = remap(card.appWidgetId, card.widgetProvider))
-            }
+            // A card's stack, too.
+            feedCards = CardStacks.mapCards(model) { it.copy(appWidgetId = remap(it.appWidgetId, it.widgetProvider)) }
         )
     }
 
@@ -52,7 +53,7 @@ internal object RestoredWidgets {
     // an import, and waits for a bind of its own.
     fun withIdClaimed(model: LauncherModel, appWidgetId: Int): LauncherModel {
         val held = model.items.any { appWidgetId in WidgetStacks.widgetIds(it) } ||
-            model.feedCards.any { it.appWidgetId == appWidgetId }
+            model.feedCards.any { appWidgetId in CardStacks.widgetIds(it) }
         if (!held) return model
         return withStaleCleared(model) { id, _ -> id != appWidgetId }
     }
@@ -68,9 +69,9 @@ internal object RestoredWidgets {
                 if (id != null && !widgetBound(id, member.widgetProvider)) member.copy(appWidgetId = null) else member
             } ?: item
         },
-        feedCards = model.feedCards.map { card ->
-            val id = card.appWidgetId
-            if (id != null && !widgetBound(id, card.widgetProvider)) card.copy(appWidgetId = null) else card
+        feedCards = CardStacks.mapCards(model) { member ->
+            val id = member.appWidgetId
+            if (id != null && !widgetBound(id, member.widgetProvider)) member.copy(appWidgetId = null) else member
         }
     )
 }

@@ -647,6 +647,18 @@ object SettingsCatalogue {
                     set = { viewModel.set(Pref.widgetStackLoop, it) },
                     subtitle = R.string.widget_stack_loop_summary
                 ),
+                SettingItem.Toggle(
+                    R.string.widget_stack_dots,
+                    get = { it.widgetStackDots },
+                    set = { viewModel.set(Pref.widgetStackDots, it) },
+                    subtitle = R.string.widget_stack_dots_summary
+                ),
+                SettingItem.Toggle(
+                    R.string.widget_stack_haptics,
+                    get = { it.widgetStackHaptics },
+                    set = { viewModel.set(Pref.widgetStackHaptics, it) },
+                    subtitle = R.string.widget_stack_haptics_summary
+                ),
                 SettingItem.Slider(
                     R.string.widget_corner_radius,
                     min = 0, max = 32,

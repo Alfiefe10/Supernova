@@ -1002,7 +1002,7 @@ class LauncherViewModel(
         val searchBarWidget = preferences.snapshot().searchBarWidgetId
         // A widget stack holds several (WidgetStacks).
         return (model.items.flatMap(com.supernova.launcher.data.WidgetStacks::widgetIds) +
-            model.feedCards.mapNotNull { it.appWidgetId } +
+            model.feedCards.flatMap(com.supernova.launcher.data.CardStacks::widgetIds) +
             listOfNotNull(searchBarWidget.takeIf { it != 0 })).toSet()
     }
 
@@ -1058,12 +1058,18 @@ class LauncherViewModel(
     fun editStack(
         itemId: String,
         order: List<String>,
-        onDone: (List<com.supernova.launcher.data.StackedWidget>) -> Unit
+        options: com.supernova.launcher.data.StackOptions?,
+        // The widgets taken off, and the layout as saved.
+        onDone: (List<com.supernova.launcher.data.StackedWidget>, com.supernova.launcher.data.LauncherModel) -> Unit
     ) {
-        viewModelScope.launch { onDone(repository.editStack(itemId, order)) }
+        viewModelScope.launch {
+            val removed = repository.editStack(itemId, order, options)
+            onDone(removed, repository.modelFlow.first())
+        }
     }
 
-    fun splitStackWidget(itemId: String, index: Int, onDone: (Boolean) -> Unit) {
+    // onDone has the new widget's item id, or null when there was no room.
+    fun splitStackWidget(itemId: String, index: Int, onDone: (String?) -> Unit) {
         val prefs = state.value.prefs
         viewModelScope.launch { onDone(repository.splitStackWidget(itemId, index, prefs.gridCols, prefs.gridRows)) }
     }

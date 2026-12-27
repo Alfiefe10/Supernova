@@ -28,6 +28,9 @@ object WidgetStacks {
             )
         ) + item.stackedWidgets
 
+    // The stack's own options, or none set.
+    fun options(item: LauncherItem): StackOptions = item.stackOptions ?: StackOptions.DEFAULT
+
     fun shownIndex(item: LauncherItem): Int = item.stackShown.coerceIn(0, size(item) - 1)
 
     fun shown(item: LauncherItem): StackedWidget = members(item)[shownIndex(item)]
@@ -90,8 +93,8 @@ object WidgetStackEdits {
     // its cells, size and padding, and shows the first that came. Null when
     // the two can't stack.
     fun stackedOnto(model: LauncherModel, movingId: String, targetId: String): LauncherModel? {
-        val target = model.items.firstOrNull { it.id == targetId }?.takeIf(::stackable)
-        val moving = model.items.firstOrNull { it.id == movingId }?.takeIf(::stackable)
+        val target = model.items.firstOrNull { it.id == targetId }?.takeIf(stackable)
+        val moving = model.items.firstOrNull { it.id == movingId }?.takeIf(stackable)
         if (target == null || moving == null || movingId == targetId) return null
         val combined = WidgetStacks.members(target) + WidgetStacks.members(moving)
         val stacked = WidgetStacks.withMembers(
@@ -148,11 +151,19 @@ object WidgetStackEdits {
         return if (back) model else model.copy(items = model.items.map { if (it.id == itemId) next else it })
     }
 
+    // The stack's own options as Edit stack left them; none set is stored
+    // as none.
+    fun withOptions(model: LauncherModel, itemId: String, options: StackOptions): LauncherModel =
+        withItem(model, itemId) { item ->
+            item.copy(stackOptions = options.takeIf { it != StackOptions.DEFAULT })
+        }
+
     // Edit stack's Done: the stack's widgets in the order `order` names them
     // by id, those it leaves out taken off; the one in view stays in view (or
     // the first, when it went). One left makes a plain widget. With the widgets
-    // taken off. The model as it was when `order` names none of the stack's
-    // widgets, or one it doesn't have.
+    // taken off. A widget `order` names that the stack no longer has (its app
+    // went while Edit stack was open) is passed over. The model as it was
+    // when `order` names none of the stack's widgets.
     fun withMembersEdited(
         model: LauncherModel,
         itemId: String,
@@ -162,7 +173,7 @@ object WidgetStackEdits {
         val all = item?.let(WidgetStacks::members).orEmpty()
         val byId = all.associateBy { it.id }
         val kept = order.distinct().mapNotNull(byId::get)
-        if (item == null || kept.isEmpty() || kept.size != order.size) return model to emptyList()
+        if (item == null || kept.isEmpty()) return model to emptyList()
         val shownId = all[WidgetStacks.shownIndex(item)].id
         val next = WidgetStacks.withMembers(item, kept, kept.indexOfFirst { it.id == shownId }.coerceAtLeast(0))
         val removed = all.filter { it.id !in order }
@@ -187,7 +198,9 @@ object WidgetStackEdits {
             label = member.label,
             userSerial = member.userSerial,
             stackedWidgets = emptyList(),
-            stackShown = 0
+            stackShown = 0,
+            // The stack's name and options stay with the stack.
+            stackOptions = null
         )
         return without to single
     }
@@ -200,8 +213,8 @@ object WidgetStackEdits {
 
     // Widgets on the home screen stack; the search bar's and the feed's aren't
     // items at all.
-    private fun stackable(item: LauncherItem): Boolean =
-        item.itemType == ItemType.WIDGET && item.container == ContainerType.WORKSPACE
+    private val stackable: (LauncherItem) -> Boolean =
+        { item -> item.itemType == ItemType.WIDGET && item.container == ContainerType.WORKSPACE }
 
     private inline fun withItem(
         model: LauncherModel,

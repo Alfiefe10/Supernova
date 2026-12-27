@@ -199,7 +199,11 @@ class LauncherActivity :
             this, viewModel, { actions }, { widgets },
             requestCalendar = { requestFeedCalendarPermission.launch(android.Manifest.permission.READ_CALENDAR) },
             requestContacts = { requestFeedContactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
-        )
+        ).also {
+            it.stackRows = com.supernova.launcher.ui.CardStackRows(
+                { widgets }, ::showWidgetStackEditor, ::removeStackWidgetWithUndo
+            )
+        }
     }
     // A home swipe turns the page or swipes up or down, never both (#82).
     private val pageSwipeGuard by lazy {
@@ -445,20 +449,26 @@ class LauncherActivity :
                     target: com.supernova.launcher.ui.ShortcutTarget,
                     cell: com.supernova.launcher.ui.ShortcutPlacer.DropCell
                 ) = shortcutPlacer.pick(target, cell)
-                override fun onWidgetsStacked(before: List<LauncherItem>) = showStackedUndo(before)
+                override fun onWidgetsStacked(targetId: String, before: List<LauncherItem>) {
+                    widgets.peekWhenBuilt(targetId)
+                    showStackedUndo(targetId, before)
+                }
             }
         )
     }
 
     // A widget dropped on another made a stack: Undo puts both back as they
     // were, the moved one in its old spot or the nearest free one.
-    private fun showStackedUndo(before: List<LauncherItem>) {
+    // One dropped on a stack joined it.
+    private fun showStackedUndo(targetId: String, before: List<LauncherItem>) {
         if (before.size < 2) return
         val undo = com.supernova.launcher.ui.UndoBar.Entry(
             onUndo = { viewModel.restoreFolder(before) },
             onEnd = { _, _ -> }
         )
-        undoBar.show(binding.root, getString(R.string.widget_stack_created), UNDO_DURATION_MS, undo) { bar ->
+        val joined = before.any { it.id == targetId && com.supernova.launcher.data.WidgetStacks.isStack(it) }
+        val text = getString(if (joined) R.string.widget_stack_joined else R.string.widget_stack_created)
+        undoBar.show(binding.root, text, UNDO_DURATION_MS, undo) { bar ->
             if (binding.dockBar.visibility == View.VISIBLE) bar.anchorView = binding.dockBar
         }
     }
@@ -1222,6 +1232,18 @@ class LauncherActivity :
         }
     }
 
+    // Short of memory: the widget stacks' widgets out of sight drop what they
+    // drew, and draw again when next needed.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Not the hide on every app launch (UI_HIDDEN): only real pressure.
+        @Suppress("DEPRECATION")
+        val short = level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (short) widgets.trimStacks(0L)
+    }
+
     override fun onStop() {
         moveMode.cancel(silently = true)
         // The launched app covers the launcher now: its circle can go, and
@@ -1798,6 +1820,7 @@ class LauncherActivity :
                 if (idle) {
                     workspaceAdapter.onPagerIdle(binding.workspacePager)
                     removeEmptyPages()
+                    widgets.onPagesSettled()
                 }
             }
         })
@@ -2121,7 +2144,11 @@ class LauncherActivity :
             }
         )
         feed.wallpaperBlur = windowBlur.source()
+        feed.onWidgetsMoved = { widgets.onPagesSettled() }
+        feed.stackTakesLeftwardSwipe = widgets::stackTakesLeftwardSwipe
         feed.onOpenStateChanged = { open ->
+            // Once the pane has slid in or out.
+            binding.root.postDelayed({ widgets.onPagesSettled() }, FEED_SETTLE_MS)
             if (open) {
                 binding.workspacePager.accessibilityPaneTitle = null
                 refreshWindowTitle()
@@ -4279,6 +4306,7 @@ class LauncherActivity :
                     }
                     addWidgetStackRows(menu, item)
                 }
+                addWidgetStackSteps(menu, item)
                 // In a widget stack, the rows below are about the widget in
                 // view.
                 val shown = widgets.shownStackWidget(item)
@@ -4496,7 +4524,7 @@ class LauncherActivity :
     // and orders them.
     private fun addWidgetStackRows(menu: SupernovaPopupMenu, item: LauncherItem) {
         menu.addRow(getString(R.string.widget_stack_add), R.drawable.ic_menu_add) {
-            widgets.showPickerForStack(item)
+            widgets.showPickerForStack(item.id)
         }
         if (!com.supernova.launcher.data.WidgetStacks.isStack(item)) return
         menu.addRow(getString(R.string.widget_stack_remove), R.drawable.ic_menu_remove) {
@@ -4507,6 +4535,22 @@ class LauncherActivity :
         }
         menu.addRow(getString(R.string.widget_stack_edit), R.drawable.ic_menu_sort) {
             showWidgetStackEditor(item.id)
+        }
+    }
+
+    // A stack's Next widget and Previous widget, locked or not: they move
+    // nothing. Each only while there is a widget that way; arrows across or
+    // up and down, as the stack swipes.
+    private fun addWidgetStackSteps(menu: SupernovaPopupMenu, item: LauncherItem) {
+        val stack = widgets.stackView(item.id)?.takeIf { it.count > 1 } ?: return
+        val across = stack.swipe == com.supernova.launcher.ui.WidgetStackSwipe.HORIZONTAL
+        if (com.supernova.launcher.ui.stackNeighbour(stack.shown, stack.count, stack.loop, -1) >= 0) {
+            val icon = if (across) R.drawable.ic_menu_stack_previous else R.drawable.ic_menu_stack_up
+            menu.addRow(getString(R.string.widget_stack_previous), icon) { widgets.stepStack(item.id, -1) }
+        }
+        if (com.supernova.launcher.ui.stackNeighbour(stack.shown, stack.count, stack.loop, 1) >= 0) {
+            val icon = if (across) R.drawable.ic_menu_stack_next else R.drawable.ic_menu_stack_down
+            menu.addRow(getString(R.string.widget_stack_next), icon) { widgets.stepStack(item.id, 1) }
         }
     }
 
@@ -4530,54 +4574,70 @@ class LauncherActivity :
                     if (event != Snackbar.Callback.DISMISS_EVENT_ACTION) widgetId?.let(widgets::releaseWidgetId)
                 }
             )
-            undoBar.show(binding.root, getString(R.string.widget_stack_widget_removed), UNDO_DURATION_MS, undo) { bar ->
-                if (binding.dockBar.visibility == View.VISIBLE) bar.anchorView = binding.dockBar
+            val text = getString(R.string.widget_stack_widget_removed)
+            undoBar.show(stackUndoHost(), text, UNDO_DURATION_MS, undo) { bar ->
+                if (binding.dockBar.visibility == View.VISIBLE && !feedOpen()) bar.anchorView = binding.dockBar
             }
         }
     }
 
     private fun splitStackWidget(itemId: String, index: Int) {
         viewModel.splitStackWidget(itemId, index) { split ->
-            if (!split) Toast.makeText(this, R.string.no_room_on_page, Toast.LENGTH_SHORT).show()
+            if (split == null) Toast.makeText(this, R.string.no_room_on_page, Toast.LENGTH_SHORT).show()
         }
     }
 
-    // Edit stack (WidgetStackEditor): the stack's widgets to reorder, take
-    // off, or add to. Its Done saves the new order at once; widgets taken off
-    // are an Undo away, as a removed widget is. Add widget saves first, then
-    // opens the picker for the stack as it is then.
+    // Edit stack (WidgetStackEditor, WidgetStackEditing): the stack's
+    // widgets to reorder, take off, add to, set up or drag out, and its own
+    // name and settings. Its Done saves it all at once; widgets taken off
+    // are an Undo away, as a removed widget is.
     private fun showWidgetStackEditor(itemId: String) {
-        val item = viewModel.state.value.model.items.firstOrNull { it.id == itemId }
-            ?.takeIf(com.supernova.launcher.data.WidgetStacks::isStack) ?: return
-        val shown = widgets.shownStackIndex(item)
-        val icons = com.supernova.launcher.ui.WidgetPickerIcons.of(viewModel.appCatalog())
-        val rows = com.supernova.launcher.data.WidgetStacks.members(item).mapIndexed { i, member ->
-            val packageName = member.widgetProvider
-                ?.let(android.content.ComponentName::unflattenFromString)?.packageName
-            val icon = packageName?.let {
-                icons.app(it, member.userSerial)
-                    ?: runCatching { packageManager.getApplicationIcon(it) }.getOrNull()
-            }
-            com.supernova.launcher.ui.WidgetStackEditor.Row(
-                member.id, member.appWidgetId?.let(widgets::label) ?: member.label, icon, i == shown
-            )
-        }
-        com.supernova.launcher.ui.WidgetStackEditor(
-            this, rows,
-            onDone = { order -> editStack(itemId, order) },
-            onAdd = { order ->
-                editStack(itemId, order) {
-                    viewModel.state.value.model.items.firstOrNull { it.id == itemId }?.let(widgets::showPickerForStack)
-                }
-            }
-        ).show()
+        com.supernova.launcher.ui.WidgetStackEditing(
+            activity = this,
+            viewModel = viewModel,
+            widgets = widgets,
+            save = { order, options, then -> editStack(itemId, order, options, then) },
+            dragOut = ::carryOutOfStack,
+            undim = dialogDims::release
+        ).show(itemId)
     }
 
-    private fun editStack(itemId: String, order: List<String>, then: () -> Unit = {}) {
+    // A widget dragged out of Edit stack, now a widget of its own on the
+    // page: its drag goes on under the finger once its view is there.
+    private fun carryOutOfStack(newId: String, carry: com.supernova.launcher.ui.WidgetStackEditorCarry) {
+        var tries = 0
+        fun attempt() {
+            val view = binding.workspacePager.currentWorkspaceCanvas()?.let { canvas ->
+                (0 until canvas.childCount).map(canvas::getChildAt)
+                    .firstOrNull { it.getTag(R.id.tag_item_id) == newId && it.isLaidOut && it.width > 0 }
+            }
+            val handed = view != null && carry.handOff(
+                start = { from ->
+                    drag.beginCarriedDrag(view, com.supernova.launcher.ui.DragPayload.ExistingItem(newId), from)
+                },
+                sink = { ev -> drag.routeGesture(ev, window = null) }
+            )
+            when {
+                handed -> Unit
+                tries++ < CARRY_TRIES -> binding.root.postOnAnimation(::attempt)
+                else -> carry.drop()
+            }
+        }
+        attempt()
+    }
+
+    private fun editStack(
+        itemId: String,
+        order: List<String>,
+        options: com.supernova.launcher.data.StackOptions? = null,
+        then: (com.supernova.launcher.data.LauncherModel) -> Unit = {}
+    ) {
         // Undo puts back the stack alone: anything else moved meanwhile stays.
+        // A feed card's stack (CardStacks) is put back as the card.
         val before = viewModel.state.value.model.items.filter { it.id == itemId }
-        viewModel.editStack(itemId, order) { removed ->
-            then()
+        val cardBefore = viewModel.state.value.model.feedCards.firstOrNull { it.id == itemId }
+        viewModel.editStack(itemId, order, options) { removed, saved ->
+            then(saved)
             val ids = removed.mapNotNull { it.appWidgetId }
             if (removed.isEmpty()) return@editStack
             if (!viewModel.state.value.prefs.undoRemove) {
@@ -4585,7 +4645,13 @@ class LauncherActivity :
                 return@editStack
             }
             val undo = com.supernova.launcher.ui.UndoBar.Entry(
-                onUndo = { viewModel.restoreFolder(before) },
+                onUndo = {
+                    if (before.isNotEmpty()) {
+                        viewModel.restoreFolder(before)
+                    } else {
+                        cardBefore?.let(viewModel::upsertFeedCard)
+                    }
+                },
                 onEnd = { event, _ ->
                     if (event != Snackbar.Callback.DISMISS_EVENT_ACTION) ids.forEach(widgets::releaseWidgetId)
                 }
@@ -4593,11 +4659,18 @@ class LauncherActivity :
             val message = resources.getQuantityString(
                 R.plurals.widget_stack_widgets_removed, removed.size, removed.size
             )
-            undoBar.show(binding.root, message, UNDO_DURATION_MS, undo) { bar ->
-                if (binding.dockBar.visibility == View.VISIBLE) bar.anchorView = binding.dockBar
+            undoBar.show(stackUndoHost(), message, UNDO_DURATION_MS, undo) { bar ->
+                if (binding.dockBar.visibility == View.VISIBLE && !feedOpen()) bar.anchorView = binding.dockBar
             }
         }
     }
+
+    // A feed card's stack is edited with the feed open, which stands above
+    // the home screen's bar: its Undo goes over the whole window, as a
+    // removed card's does.
+    private fun stackUndoHost(): View = if (feedOpen()) binding.root.rootView else binding.root
+
+    private fun feedOpen(): Boolean = ::feed.isInitialized && feed.isOpen
 
     // A removal's bar went, or the next removal took it over: unless Undo
     // put the item back, that removal is final now (a widget's host id goes
@@ -6551,6 +6624,10 @@ class LauncherActivity :
 
         // Undo snackbar lifetime after a removal.
         private const val UNDO_DURATION_MS = 4000
+        // Frames a widget dragged out of Edit stack waits for its own view.
+        private const val CARRY_TRIES = 30
+        // The feed pane's slide, done: its widgets in sight or not.
+        private const val FEED_SETTLE_MS = 450L
         // Above the drawer (12dp), the edit sheet (14dp) and the search
         // window (16dp); below the drop targets (20dp).
         private const val OVER_OVERLAYS_ELEVATION_DP = 18f

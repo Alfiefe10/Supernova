@@ -208,6 +208,8 @@ object Pref {
     val widgetPadding = int("widget_padding", 0..WIDGET_PADDING_MAX)
     val widgetStackSwipe = choice("widget_stack_swipe", WidgetStackSwipe.entries)
     val widgetStackLoop = bool("widget_stack_loop")
+    val widgetStackDots = bool("widget_stack_dots")
+    val widgetStackHaptics = bool("widget_stack_haptics")
     val drawerStyle = choice("drawer_style", DrawerStyle.entries)
     val drawerColumns = int("drawer_columns", 0..GridLimits.DRAWER_COLUMNS_BIG)
     val drawerRows = int("drawer_rows", 0..GridLimits.DRAWER_ROWS_BIG)

@@ -364,6 +364,7 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
                     // A widget stack's other widgets; not the one in view,
                     // which the stack's view already shows after a swipe.
                     it.stackedWidgets.joinToString("") { member -> "+${member.id}=${member.appWidgetId}" } +
+                    (it.stackOptions?.toString() ?: "") +
                     // Pausing an app greys its icon.
                     PausedIcon.mark(state, it) +
                     FolderIconDrawable.customIconKey(it) +
@@ -381,6 +382,9 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
         return "$items|$stack|${prefs.gridRows}x${prefs.gridCols}|${prefs.iconScale}|" +
             "${prefs.showLabels}|${prefs.subgrid}|${prefs.desktopPaddingH},${prefs.desktopPaddingV}|" +
             "${prefs.widgetPadding},${prefs.widgetCornerRadius},${prefs.widgetStackSwipe},${prefs.widgetStackLoop}|" +
+            // A stack's dots take the page indicator's look.
+            "${prefs.widgetStackDots},${prefs.pageIndicatorStyle},${prefs.pageIndicatorColor}," +
+            "${prefs.pageIndicatorAutoHide}|" +
             "${prefs.labelSize},${prefs.labelColor},${prefs.labelShadow},${prefs.labelFont},${prefs.labelSingleLine}|" +
             "${prefs.iconSwipeIndicator}|" +
             // A rotation changes the padding and the cell arithmetic below,

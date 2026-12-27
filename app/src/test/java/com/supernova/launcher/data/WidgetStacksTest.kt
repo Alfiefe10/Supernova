@@ -193,11 +193,20 @@ class WidgetStacksTest {
     }
 
     @Test
-    fun anEditNamingNoneOrAStrangerChangesNothing() {
+    fun anEditNamingNoneChangesNothing() {
         val model = LauncherModel(items = listOf(stack("t", 1, member("x", 2))))
         assertSame(model, WidgetStackEdits.withMembersEdited(model, "t", emptyList()).first)
-        assertSame(model, WidgetStackEdits.withMembersEdited(model, "t", listOf("t", "nope")).first)
+        assertSame(model, WidgetStackEdits.withMembersEdited(model, "t", listOf("nope")).first)
         assertSame(model, WidgetStackEdits.withMembersEdited(model, "gone", listOf("t")).first)
+    }
+
+    @Test
+    fun aWidgetThatWentWhileEditingIsPassedOver() {
+        // y's app went while Edit stack was open: Done still saves the rest.
+        val model = LauncherModel(items = listOf(stack("t", 1, member("x", 2))))
+        val (next, removed) = WidgetStackEdits.withMembersEdited(model, "t", listOf("x", "y", "t"))
+        assertEquals(listOf(2, 1), WidgetStacks.widgetIds(next.item("t")))
+        assertTrue(removed.isEmpty())
     }
 
     @Test

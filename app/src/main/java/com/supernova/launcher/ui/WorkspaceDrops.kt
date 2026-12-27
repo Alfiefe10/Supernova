@@ -49,7 +49,7 @@ class WorkspaceDrops(
 
         // A placed widget was dropped on another and made a stack with it:
         // `before` holds both as they were, for the Undo.
-        fun onWidgetsStacked(before: List<LauncherItem>)
+        fun onWidgetsStacked(targetId: String, before: List<LauncherItem>)
     }
 
     // Widget stacks: a widget held over the middle of another for a moment
@@ -536,7 +536,9 @@ class WorkspaceDrops(
             val animate = Animations.enabled(prefs)
             val radius = prefs.widgetCornerRadius * context.resources.displayMetrics.density
             stackHint = WidgetStackDropHint(context, radius).also { it.attach(view, animate) }
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            if (prefs.widgetStackHaptics) {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            }
             if (animate) {
                 val duration = Animations.duration(prefs, FOLDER_PULSE_MS)
                 view.animate().scaleX(STACK_PULSE_SCALE).scaleY(STACK_PULSE_SCALE).setDuration(duration)
@@ -556,7 +558,7 @@ class WorkspaceDrops(
                 items.firstOrNull { it.id == payload.itemId }
             )
             viewModel.stackWidgetOnto(payload.itemId, targetId) { stacked ->
-                if (stacked) host.onWidgetsStacked(before)
+                if (stacked) host.onWidgetsStacked(targetId, before)
             }
             true
         }

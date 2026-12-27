@@ -4,6 +4,7 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.supernova.launcher.R
+import com.supernova.launcher.data.CardStacks
 import com.supernova.launcher.data.LaunchTarget
 import com.supernova.launcher.data.LaunchableApp
 import com.supernova.launcher.feed.CardItems
@@ -24,6 +25,9 @@ class FeedCardRoutes(
     private val requestCalendar: () -> Unit,
     private val requestContacts: () -> Unit
 ) {
+
+    // A widget card's stack rows in its menu.
+    var stackRows: CardStackRows? = null
 
     private val widgetFlow = CustomCardEditorSheet.WidgetFlow(
         pick = { onPicked -> widgets().showPickerForCard(onPicked) },
@@ -153,10 +157,16 @@ class FeedCardRoutes(
             add(R.string.card_menu_resize, R.drawable.ic_menu_resize) { onResize(card, anchor) }
         }
         // The widget's own settings screen, as its menu on the home screen
-        // offers (#417).
-        CardItems.widgetSettingsId(card) { widgets().isReconfigurable(it) }?.let { widgetId ->
+        // offers (#417); a stack's widget in view.
+        val shownCard = if (CardStacks.isStack(card)) {
+            card.copy(appWidgetId = widgets().shownCardWidget(card).appWidgetId)
+        } else {
+            card
+        }
+        CardItems.widgetSettingsId(shownCard) { widgets().isReconfigurable(it) }?.let { widgetId ->
             add(R.string.widget_settings, R.drawable.ic_menu_edit) { widgets().openWidgetSettings(widgetId) }
         }
+        if (widget) stackRows?.add(card, ::add)
         if (widget) {
             val label = if (card.fillPage) R.string.card_menu_fullscreen_off else R.string.card_menu_fullscreen
             val icon = if (card.fillPage) R.drawable.glyph_fullscreen_exit else R.drawable.glyph_fullscreen
@@ -177,5 +187,34 @@ class FeedCardRoutes(
             )
             .setAction(R.string.undo) { viewModel.restoreFeedCard(card, index.coerceAtLeast(0)) }
             .show()
+    }
+}
+
+// A widget card holds a stack as a home-screen widget does (CardStacks): a
+// widget to add, and once it holds two, the next or previous in view, the
+// one in view off (with an Undo), and Edit stack.
+class CardStackRows(
+    private val widgets: () -> WidgetController,
+    private val editStack: (cardId: String) -> Unit,
+    private val removeFromStack: (cardId: String, index: Int) -> Unit
+) {
+    fun add(card: FeedCard, add: (Int, Int, () -> Unit) -> Unit) {
+        add(R.string.widget_stack_add, R.drawable.ic_menu_add) { widgets().showPickerForStack(card.id) }
+        if (!CardStacks.isStack(card)) return
+        widgets().stackView(card.id)?.takeIf { it.count > 1 }?.let { stack ->
+            val across = stack.swipe == WidgetStackSwipe.HORIZONTAL
+            if (stackNeighbour(stack.shown, stack.count, stack.loop, -1) >= 0) {
+                val icon = if (across) R.drawable.ic_menu_stack_previous else R.drawable.ic_menu_stack_up
+                add(R.string.widget_stack_previous, icon) { widgets().stepStack(card.id, -1) }
+            }
+            if (stackNeighbour(stack.shown, stack.count, stack.loop, 1) >= 0) {
+                val icon = if (across) R.drawable.ic_menu_stack_next else R.drawable.ic_menu_stack_down
+                add(R.string.widget_stack_next, icon) { widgets().stepStack(card.id, 1) }
+            }
+        }
+        add(R.string.widget_stack_remove, R.drawable.ic_menu_remove) {
+            removeFromStack(card.id, widgets().shownStackIndex(CardStacks.asItem(card)))
+        }
+        add(R.string.widget_stack_edit, R.drawable.ic_menu_sort) { editStack(card.id) }
     }
 }

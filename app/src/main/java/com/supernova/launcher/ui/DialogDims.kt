@@ -114,6 +114,12 @@ class DialogDims(private val window: Window, private val blurring: () -> Boolean
         return if (found) value.float else DEFAULT_DIM
     }
 
+    // The dialog went out of sight with its window still up (Edit stack
+    // carrying a widget out): its dim goes now, not when it closes.
+    fun release(root: View) {
+        if (dims.remove(root) != null) fadeTo(dims.values.maxOrNull() ?: 0f)
+    }
+
     private fun fadeTo(dim: Float) {
         val decor = window.decorView
         if (!shown) {

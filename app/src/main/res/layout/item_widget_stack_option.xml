@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of a stack's own settings in Edit stack: its name, and its value in
+     a pill that opens the choices, wider than other sheets' for the longest
+     value, "As in settings (Left and right)". -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SheetRow"
+    android:paddingHorizontal="@dimen/space_lg">
+
+    <TextView
+        android:id="@+id/stackOptionTitle"
+        style="@style/SheetRowTitle"
+        android:textColor="?android:attr/textColorPrimary" />
+
+    <TextView
+        android:id="@+id/stackOptionValue"
+        style="@style/SheetRowValue"
+        android:maxWidth="240dp"
+        android:textColor="?android:attr/textColorPrimary" />
+</LinearLayout>

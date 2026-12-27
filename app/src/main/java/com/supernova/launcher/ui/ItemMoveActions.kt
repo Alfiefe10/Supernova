@@ -36,6 +36,9 @@ class ItemMoveActions(private val host: Host) {
         ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
+                // A stack's own scroll and Next/Previous widget, whose
+                // delegate this one replaces.
+                (host as? WidgetStackView)?.accessibility?.addActions(info.unwrap())
                 IconActions.addTo(host, info, this@ItemMoveActions.host.quickActions(itemId))
                 widgetChanges(itemId).forEach { change ->
                     info.addAction(AccessibilityActionCompat(change.action, host.context.getString(change.label)))
@@ -43,12 +46,17 @@ class ItemMoveActions(private val host: Host) {
             }
 
             override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
-                val change = widgetChanges(itemId).firstOrNull { it.action == action }
-                    ?: return IconActions.perform(this@ItemMoveActions.host.quickActions(itemId), action) ||
-                        super.performAccessibilityAction(host, action, args)
-                this@ItemMoveActions.host.placeWidget(itemId, change.rect) { placed ->
-                    val message = if (placed) R.string.a11y_resized else R.string.a11y_no_room
-                    this@ItemMoveActions.host.announce(host.context.getString(message))
+                val stacked = (host as? WidgetStackView)?.accessibility?.perform(action) == true
+                val change = if (stacked) null else widgetChanges(itemId).firstOrNull { it.action == action }
+                when {
+                    stacked -> Unit
+                    change == null ->
+                        return IconActions.perform(this@ItemMoveActions.host.quickActions(itemId), action) ||
+                            super.performAccessibilityAction(host, action, args)
+                    else -> this@ItemMoveActions.host.placeWidget(itemId, change.rect) { placed ->
+                        val message = if (placed) R.string.a11y_resized else R.string.a11y_no_room
+                        this@ItemMoveActions.host.announce(host.context.getString(message))
+                    }
                 }
                 return true
             }

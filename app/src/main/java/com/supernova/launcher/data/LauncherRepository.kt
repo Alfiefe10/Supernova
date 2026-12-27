@@ -921,21 +921,24 @@ class LauncherRepository(private val context: Context) {
         return stacked
     }
 
-    // A newly bound widget added to the stack (or plain widget) `targetId`.
-    // False when that widget is gone, and the caller frees the new id.
+    // A newly bound widget added to the stack (or plain widget) `targetId`,
+    // on the home screen or a widget card (CardStacks, as every stack edit
+    // here). False when that widget is gone, and the caller frees the new id.
     suspend fun addToWidgetStack(targetId: String, widget: StackedWidget): Boolean {
         var added = false
         mutate { current ->
-            if (current.items.none { it.id == targetId && it.itemType == ItemType.WIDGET }) return@mutate current
+            val there = current.items.any { it.id == targetId && it.itemType == ItemType.WIDGET } ||
+                current.feedCards.any { it.id == targetId && com.supernova.launcher.feed.CardItems.isWidget(it) }
+            if (!there) return@mutate current
             added = true
             val claimed = widget.appWidgetId?.let { RestoredWidgets.withIdClaimed(current, it) } ?: current
-            WidgetStackEdits.withAdded(claimed, targetId, widget)
+            CardStacks.edit(claimed, targetId) { WidgetStackEdits.withAdded(it, targetId, widget) }
         }
         return added
     }
 
     suspend fun showStackWidget(itemId: String, index: Int) {
-        mutate { current -> WidgetStackEdits.withShown(current, itemId, index) }
+        mutate { current -> CardStacks.edit(current, itemId) { WidgetStackEdits.withShown(it, itemId, index) } }
     }
 
     // The stack's widget at `index` leaves it; the removed widget is returned
@@ -943,9 +946,11 @@ class LauncherRepository(private val context: Context) {
     suspend fun removeStackWidget(itemId: String, index: Int): StackedWidget? {
         var removed: StackedWidget? = null
         mutate { current ->
-            val (next, member) = WidgetStackEdits.withoutMember(current, itemId, index) ?: return@mutate current
-            removed = member
-            next
+            CardStacks.edit(current, itemId) { model ->
+                val (next, member) = WidgetStackEdits.withoutMember(model, itemId, index) ?: return@edit model
+                removed = member
+                next
+            }
         }
         return removed
     }
@@ -954,28 +959,33 @@ class LauncherRepository(private val context: Context) {
     suspend fun restoreStackWidget(itemId: String, member: StackedWidget, index: Int): Boolean {
         var restored = false
         mutate { current ->
-            WidgetStackEdits.withMemberRestored(current, itemId, member, index)?.also { restored = true } ?: current
+            CardStacks.edit(current, itemId) { model ->
+                WidgetStackEdits.withMemberRestored(model, itemId, member, index)?.also { restored = true } ?: model
+            }
         }
         return restored
     }
 
     // Edit stack's Done (WidgetStackEdits.withMembersEdited). The widgets it
     // took off, for the caller to free.
-    suspend fun editStack(itemId: String, order: List<String>): List<StackedWidget> {
+    // Its options too, when Edit stack changed them.
+    suspend fun editStack(itemId: String, order: List<String>, options: StackOptions?): List<StackedWidget> {
         var removed = emptyList<StackedWidget>()
         mutate { current ->
-            val (next, gone) = WidgetStackEdits.withMembersEdited(current, itemId, order)
-            removed = gone
-            next
+            CardStacks.edit(current, itemId) { model ->
+                val (next, gone) = WidgetStackEdits.withMembersEdited(model, itemId, order)
+                removed = gone
+                options?.let { WidgetStackEdits.withOptions(next, itemId, it) } ?: next
+            }
         }
         return removed
     }
 
     // The stack's widget at `index` out on the page as a widget of its own,
-    // at the free spot of its size nearest the stack. False, and nothing
-    // changed, when the page has none.
-    suspend fun splitStackWidget(itemId: String, index: Int, cols: Int, rows: Int): Boolean {
-        var split = false
+    // at the free spot of its size nearest the stack: its new item's id.
+    // Null, and nothing changed, when the page has none.
+    suspend fun splitStackWidget(itemId: String, index: Int, cols: Int, rows: Int): String? {
+        var split: String? = null
         mutateFitted(cols, rows) { current ->
             val (without, single) = WidgetStackEdits.splitOut(current, itemId, index, id())
                 ?: return@mutateFitted current
@@ -992,7 +1002,7 @@ class LauncherRepository(private val context: Context) {
                 rows = rows,
                 excludeIds = setOf(single.id)
             ) ?: return@mutateFitted current
-            split = true
+            split = single.id
             val spot = WorkspaceGeometry.cellRect(cell.first, cell.second, spanX, spanY)
             val placed = WorkspaceGeometry.widgetOn(single, spot)
             without.copy(items = without.items + placed)
@@ -1004,7 +1014,7 @@ class LauncherRepository(private val context: Context) {
     suspend fun setStackWidgetId(itemId: String, memberId: String, appWidgetId: Int) {
         mutate { current ->
             val claimed = RestoredWidgets.withIdClaimed(current, appWidgetId)
-            WidgetStackEdits.withMemberWidgetId(claimed, itemId, memberId, appWidgetId)
+            CardStacks.edit(claimed, itemId) { WidgetStackEdits.withMemberWidgetId(it, itemId, memberId, appWidgetId) }
         }
     }
 
