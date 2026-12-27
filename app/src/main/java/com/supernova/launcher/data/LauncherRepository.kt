@@ -536,7 +536,8 @@ class LauncherRepository(private val context: Context) {
             label = label,
             userSerial = userSerial
         )
-        mutateFitted(cols, rows) { original ->
+        mutateFitted(cols, rows) { stored ->
+            val original = RestoredWidgets.withIdClaimed(stored, appWidgetId)
             val current = applyDisplacement(original, displace, null, cols, rows) ?: original
             // The widget is already bound by now, so if the layout changed
             // while it was being configured, keep it at the requested spot as
@@ -900,7 +901,8 @@ class LauncherRepository(private val context: Context) {
     // any) is freed by the caller before this runs.
     // A widget restored without a live id has one again.
     suspend fun setWidgetId(itemId: String, appWidgetId: Int) {
-        mutate { current ->
+        mutate { stored ->
+            val current = RestoredWidgets.withIdClaimed(stored, appWidgetId)
             current.copy(
                 items = current.items.map {
                     if (it.id == itemId && it.itemType == ItemType.WIDGET) it.copy(appWidgetId = appWidgetId) else it
@@ -909,12 +911,110 @@ class LauncherRepository(private val context: Context) {
         }
     }
 
+    // Widget stacks (WidgetStacks). A widget dropped on another: both in one
+    // stack, in the target's cells. False when they couldn't stack.
+    suspend fun stackWidgetOnto(movingId: String, targetId: String, cols: Int, rows: Int): Boolean {
+        var stacked = false
+        mutateFitted(cols, rows) { current ->
+            WidgetStackEdits.stackedOnto(current, movingId, targetId)?.also { stacked = true } ?: current
+        }
+        return stacked
+    }
+
+    // A newly bound widget added to the stack (or plain widget) `targetId`.
+    // False when that widget is gone, and the caller frees the new id.
+    suspend fun addToWidgetStack(targetId: String, widget: StackedWidget): Boolean {
+        var added = false
+        mutate { current ->
+            if (current.items.none { it.id == targetId && it.itemType == ItemType.WIDGET }) return@mutate current
+            added = true
+            val claimed = widget.appWidgetId?.let { RestoredWidgets.withIdClaimed(current, it) } ?: current
+            WidgetStackEdits.withAdded(claimed, targetId, widget)
+        }
+        return added
+    }
+
+    suspend fun showStackWidget(itemId: String, index: Int) {
+        mutate { current -> WidgetStackEdits.withShown(current, itemId, index) }
+    }
+
+    // The stack's widget at `index` leaves it; the removed widget is returned
+    // for an Undo, and its host id is the caller's to free.
+    suspend fun removeStackWidget(itemId: String, index: Int): StackedWidget? {
+        var removed: StackedWidget? = null
+        mutate { current ->
+            val (next, member) = WidgetStackEdits.withoutMember(current, itemId, index) ?: return@mutate current
+            removed = member
+            next
+        }
+        return removed
+    }
+
+    // Undo of removeStackWidget. False when the stack itself went meanwhile.
+    suspend fun restoreStackWidget(itemId: String, member: StackedWidget, index: Int): Boolean {
+        var restored = false
+        mutate { current ->
+            WidgetStackEdits.withMemberRestored(current, itemId, member, index)?.also { restored = true } ?: current
+        }
+        return restored
+    }
+
+    // Edit stack's Done (WidgetStackEdits.withMembersEdited). The widgets it
+    // took off, for the caller to free.
+    suspend fun editStack(itemId: String, order: List<String>): List<StackedWidget> {
+        var removed = emptyList<StackedWidget>()
+        mutate { current ->
+            val (next, gone) = WidgetStackEdits.withMembersEdited(current, itemId, order)
+            removed = gone
+            next
+        }
+        return removed
+    }
+
+    // The stack's widget at `index` out on the page as a widget of its own,
+    // at the free spot of its size nearest the stack. False, and nothing
+    // changed, when the page has none.
+    suspend fun splitStackWidget(itemId: String, index: Int, cols: Int, rows: Int): Boolean {
+        var split = false
+        mutateFitted(cols, rows) { current ->
+            val (without, single) = WidgetStackEdits.splitOut(current, itemId, index, id())
+                ?: return@mutateFitted current
+            val rect = WorkspaceGeometry.itemRect(single, cols, rows)
+            val (spanX, spanY) = WorkspaceGeometry.wholeSpans(rect)
+            val cell = WorkspaceGeometry.nearestFreeCell(
+                model = without,
+                page = single.page,
+                nearCellX = (rect.left + rect.right) / 2f,
+                nearCellY = (rect.top + rect.bottom) / 2f,
+                spanX = spanX,
+                spanY = spanY,
+                cols = cols,
+                rows = rows,
+                excludeIds = setOf(single.id)
+            ) ?: return@mutateFitted current
+            split = true
+            val spot = WorkspaceGeometry.cellRect(cell.first, cell.second, spanX, spanY)
+            val placed = WorkspaceGeometry.widgetOn(single, spot)
+            without.copy(items = without.items + placed)
+        }
+        return split
+    }
+
+    // A restored stack widget bound again (see WidgetController.rebindRestoredWidgets).
+    suspend fun setStackWidgetId(itemId: String, memberId: String, appWidgetId: Int) {
+        mutate { current ->
+            val claimed = RestoredWidgets.withIdClaimed(current, appWidgetId)
+            WidgetStackEdits.withMemberWidgetId(claimed, itemId, memberId, appWidgetId)
+        }
+    }
+
     // A widget bound to a card. Add card's Widget saves nothing until the
     // widget is bound, so a card that doesn't exist yet is made here, at the
     // end of the feed (a cancelled pick leaves no empty card behind), and
     // made as a new widget card is: without its background.
     suspend fun setCardWidget(cardId: String, appWidgetId: Int, provider: String) {
-        mutate { current ->
+        mutate { stored ->
+            val current = RestoredWidgets.withIdClaimed(stored, appWidgetId)
             val known = current.feedCards.any { it.id == cardId }
             val cards = current.feedCards.takeIf { known }
                 ?: (current.feedCards + com.supernova.launcher.feed.FeedCard.newWidgetCard(cardId))

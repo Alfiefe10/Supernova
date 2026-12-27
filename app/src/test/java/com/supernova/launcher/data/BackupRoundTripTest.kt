@@ -13,6 +13,7 @@ import com.supernova.launcher.ui.PopupMenuStyle
 import com.supernova.launcher.ui.ScrollEffect
 import com.supernova.launcher.ui.NavBarButtons
 import com.supernova.launcher.ui.StatusBarIcons
+import com.supernova.launcher.ui.WidgetStackSwipe
 import com.supernova.launcher.ui.theme.PaletteSourceMode
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -70,6 +71,8 @@ class BackupRoundTripTest {
         smartFoldersDismissed = setOf("Games"),
         folderMode = FolderMode.IMMERSIVE,
         folderScroll = FolderScroll.HORIZONTAL,
+        widgetStackSwipe = WidgetStackSwipe.VERTICAL,
+        widgetStackLoop = true,
         folderIconShape = "CIRCLE",
         folderIconOutline = true,
         folderMatchWindowColor = true,

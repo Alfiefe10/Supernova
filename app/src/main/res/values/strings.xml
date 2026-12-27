@@ -725,6 +725,34 @@
     <string name="desktop_locked">Lock layout</string>
     <string name="widget_overlap">Allow placing items over widgets</string>
     <string name="widget_padding">Widget padding</string>
+    <!-- Widget stacks: several widgets in one place on the home screen, shown one at a time and swiped through. The setting says which way the swipe goes. -->
+    <string name="widget_stack_swipe">Widget stack swipe</string>
+    <string name="widget_stack_swipe_horizontal">Left and right</string>
+    <string name="widget_stack_swipe_vertical">Up and down</string>
+    <string name="widget_stack_editor_add">Add widget</string>
+    <string name="widget_stack_editor_in_view">In view</string>
+    <string name="widget_stack_editor_remove">Remove %1$s from the stack</string>
+    <string name="widget_stack_editor_done">Done</string>
+    <plurals name="widget_stack_widgets_removed">
+        <item quantity="one">%d widget removed from the stack</item>
+        <item quantity="other">%d widgets removed from the stack</item>
+    </plurals>
+    <string name="widget_stack_loop">Loop widget stacks</string>
+    <string name="widget_stack_loop_summary">After the last widget comes the first again</string>
+    <!-- Long-press menu of a home screen widget or widget stack. -->
+    <string name="widget_stack_add">Add widget to stack</string>
+    <string name="widget_stack_remove">Remove from stack</string>
+    <string name="widget_stack_split">Move out of stack</string>
+    <string name="widget_stack_edit">Edit stack</string>
+    <!-- Shown over a widget while another widget is held over it: letting go makes the two a stack. Keep it short. -->
+    <string name="widget_stack_drop_hint">Drop to stack</string>
+    <string name="widget_stack_created">Widget stack created</string>
+    <string name="widget_stack_widget_removed">Removed from stack</string>
+    <!-- Said by screen readers on a widget stack: which widget is showing, e.g. "Widget stack, 2 of 3: Clock". -->
+    <string name="widget_stack_description">Widget stack, %1$d of %2$d: %3$s</string>
+    <!-- Screen reader actions on a widget stack. -->
+    <string name="widget_stack_next">Next widget</string>
+    <string name="widget_stack_previous">Previous widget</string>
     <string name="desktop_locked_toast">Layout is locked</string>
     <!-- The button on the "Layout is locked" message, and what it says once pressed. -->
     <string name="desktop_unlock">Unlock</string>

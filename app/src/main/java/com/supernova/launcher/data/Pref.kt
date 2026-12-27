@@ -21,6 +21,7 @@ import com.supernova.launcher.ui.DrawerTransition
 import com.supernova.launcher.ui.FolderMode
 import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.FolderScroll
+import com.supernova.launcher.ui.WidgetStackSwipe
 import com.supernova.launcher.ui.IndicatorStyle
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LaunchAnimation
@@ -205,6 +206,8 @@ object Pref {
     val widgetOverlap = bool("widget_overlap")
     val overlapWhenPlacing = bool("overlap_when_placing")
     val widgetPadding = int("widget_padding", 0..WIDGET_PADDING_MAX)
+    val widgetStackSwipe = choice("widget_stack_swipe", WidgetStackSwipe.entries)
+    val widgetStackLoop = bool("widget_stack_loop")
     val drawerStyle = choice("drawer_style", DrawerStyle.entries)
     val drawerColumns = int("drawer_columns", 0..GridLimits.DRAWER_COLUMNS_BIG)
     val drawerRows = int("drawer_rows", 0..GridLimits.DRAWER_ROWS_BIG)

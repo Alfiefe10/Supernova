@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Edit stack: the stack's widgets, top to bottom in the order a swipe
+     goes through them, and the row that adds another. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/space_sm">
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/stackEditorList"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never" />
+
+    <LinearLayout
+        android:id="@+id/stackEditorAdd"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/space_sm"
+        android:paddingEnd="@dimen/space_lg">
+
+        <!-- In line with the widgets' icons and names: past the 48dp
+             handle slot and the icon's 4dp margin. -->
+        <ImageView
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="52dp"
+            android:layout_marginEnd="@dimen/space_ms"
+            android:importantForAccessibility="no"
+            android:padding="6dp"
+            android:src="@drawable/ic_menu_add"
+            app:tint="?attr/colorPrimary" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_stack_editor_add"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="@dimen/text_body" />
+    </LinearLayout>
+</LinearLayout>

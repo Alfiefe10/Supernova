@@ -46,7 +46,21 @@ class WorkspaceDrops(
 
         // Runs a shortcut row's flow, its result bound for this cell.
         fun placeShortcut(target: ShortcutTarget, cell: ShortcutPlacer.DropCell)
+
+        // A placed widget was dropped on another and made a stack with it:
+        // `before` holds both as they were, for the Undo.
+        fun onWidgetsStacked(before: List<LauncherItem>)
     }
+
+    // Widget stacks: a widget held over the middle of another for a moment
+    // arms a stack (the other shows WidgetStackDropHint), and the drop then
+    // stacks the two instead of moving or overlapping. A drag that only
+    // passes over widgets never arms one, so overlap and reorder work as
+    // before.
+    private var stackHoverId: String? = null
+    private var stackArmedId: String? = null
+    private var pendingStackArm: Runnable? = null
+    private var stackHint: WidgetStackDropHint? = null
 
     // Reorder preview ("make space"): while a drag hovers over an
     // occupied spot, the blocking items animate aside after a short pause to
@@ -83,10 +97,14 @@ class WorkspaceDrops(
         rawCellX: Float,
         rawCellY: Float
     ): Boolean {
+        val armedStack = stackArmedId
         cancelReorderPreview(animate = false)
         if (viewModel.state.value.prefs.desktopLocked) return false
         val model = viewModel.state.value.model
         val prefs = viewModel.state.value.prefs
+        if (armedStack != null && armedStack == stackTargetId(payload, page, rawCellX, rawCellY)) {
+            return dropToStack(payload, armedStack)
+        }
         when (payload) {
             is DragPayload.ExistingItem -> {
                 val movingItem = model.items.firstOrNull { it.id == payload.itemId } ?: return false
@@ -402,6 +420,19 @@ class WorkspaceDrops(
         rawCellY: Float
     ) {
         if (viewModel.state.value.prefs.desktopLocked) return
+        // Over the middle of another widget: no reorder preview, as over a
+        // folder target, while the hold there arms a stack.
+        val stackTarget = stackTargetId(payload, page, rawCellX, rawCellY)
+        hoverStack(stackTarget, canvas)
+        if (stackTarget != null) {
+            pendingReorder?.let(reorderHandler::removeCallbacks)
+            pendingReorder = null
+            if (reorderCanvas != null && reorderCanvas !== canvas) previewReorder(emptyMap())
+            reorderCanvas = canvas
+            previewReorder(emptyMap())
+            reorderHoverKey = null
+            return
+        }
         val (target, exclude) = hoverTargetRect(payload, cellX, cellY, rawCellX, rawCellY) ?: return
         val folder = folderHover(payload, page, rawCellX, rawCellY)
         val key = ReorderHoverKey(canvas, page, target.left, target.top, folder)
@@ -429,11 +460,112 @@ class WorkspaceDrops(
     }
 
     override fun cancelReorderPreview(animate: Boolean) {
+        hoverStack(null, null, animate)
         pendingReorder?.let(reorderHandler::removeCallbacks)
         pendingReorder = null
         reorderHoverKey = null
         previewReorder(emptyMap(), animate)
         reorderCanvas = null
+    }
+
+    // The widget a widget dragged here would stack with: the one whose middle
+    // the dragged widget's middle is over. Null for anything but a widget
+    // dragged over another on the home screen.
+    private fun stackTargetId(payload: DragPayload, page: Int, rawCellX: Float, rawCellY: Float): String? {
+        val state = viewModel.state.value
+        val prefs = state.prefs
+        val cols = prefs.gridCols
+        val rows = prefs.gridRows
+        val dragged = draggedWidget(payload)
+        if (prefs.desktopLocked || dragged == null) return null
+        val (movingId, width, height) = dragged
+        // The aim is half a cell in from the picture's top-left.
+        val centerX = rawCellX - HALF_CELL + width / 2f
+        val centerY = rawCellY - HALF_CELL + height / 2f
+        return state.model.items
+            .filter {
+                it.itemType == ItemType.WIDGET && it.container == ContainerType.WORKSPACE &&
+                    it.page == page && it.id != movingId
+            }
+            .mapNotNull { other ->
+                val r = WorkspaceGeometry.itemRect(other, cols, rows)
+                val dx = abs((r.left + r.right) / 2f - centerX)
+                val dy = abs((r.top + r.bottom) / 2f - centerY)
+                val zoneX = maxOf(STACK_ZONE_MIN, (r.right - r.left) * STACK_ZONE_SHARE)
+                val zoneY = maxOf(STACK_ZONE_MIN, (r.bottom - r.top) * STACK_ZONE_SHARE)
+                if (dx <= zoneX && dy <= zoneY) other.id to dx + dy else null
+            }
+            .minByOrNull { it.second }?.first
+    }
+
+    // A dragged widget's item id (null for one from the picker) and size in
+    // cells; null for anything but a widget.
+    private fun draggedWidget(payload: DragPayload): Triple<String?, Float, Float>? {
+        val prefs = viewModel.state.value.prefs
+        return when (payload) {
+            is DragPayload.ExistingItem -> viewModel.state.value.model.items
+                .firstOrNull { it.id == payload.itemId }
+                ?.takeIf { it.itemType == ItemType.WIDGET && it.container == ContainerType.WORKSPACE }
+                ?.let { moving ->
+                    val rect = WorkspaceGeometry.itemRect(moving, prefs.gridCols, prefs.gridRows)
+                    Triple(moving.id, rect.right - rect.left, rect.bottom - rect.top)
+                }
+            is DragPayload.NewWidget -> Triple(null, payload.spanX.toFloat(), payload.spanY.toFloat())
+            else -> null
+        }
+    }
+
+    // The hover's stack side: a new target starts the hold, and the hint
+    // shows once it is armed; another target or none takes the hint down.
+    private fun hoverStack(targetId: String?, canvas: ViewGroup?, animate: Boolean = true) {
+        if (targetId == stackHoverId) return
+        pendingStackArm?.let(reorderHandler::removeCallbacks)
+        pendingStackArm = null
+        stackHint?.detach(animate && Animations.enabled(viewModel.state.value.prefs))
+        stackHint = null
+        stackArmedId = null
+        stackHoverId = targetId
+        if (targetId == null || canvas == null) return
+        val arm = Runnable {
+            pendingStackArm = null
+            if (stackHoverId != targetId) return@Runnable
+            stackArmedId = targetId
+            val view = (0 until canvas.childCount).map(canvas::getChildAt)
+                .firstOrNull { it.getTag(R.id.tag_item_id) == targetId } ?: return@Runnable
+            val prefs = viewModel.state.value.prefs
+            val animate = Animations.enabled(prefs)
+            val radius = prefs.widgetCornerRadius * context.resources.displayMetrics.density
+            stackHint = WidgetStackDropHint(context, radius).also { it.attach(view, animate) }
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            if (animate) {
+                val duration = Animations.duration(prefs, FOLDER_PULSE_MS)
+                view.animate().scaleX(STACK_PULSE_SCALE).scaleY(STACK_PULSE_SCALE).setDuration(duration)
+                    .withEndAction { view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start() }
+                    .start()
+            }
+        }
+        pendingStackArm = arm
+        reorderHandler.postDelayed(arm, STACK_HOLD_MS)
+    }
+
+    private fun dropToStack(payload: DragPayload, targetId: String): Boolean = when (payload) {
+        is DragPayload.ExistingItem -> {
+            val items = viewModel.state.value.model.items
+            val before = listOfNotNull(
+                items.firstOrNull { it.id == targetId },
+                items.firstOrNull { it.id == payload.itemId }
+            )
+            viewModel.stackWidgetOnto(payload.itemId, targetId) { stacked ->
+                if (stacked) host.onWidgetsStacked(before)
+            }
+            true
+        }
+        // Bound, set up, then added to the stack (WidgetController.Target.Stack).
+        is DragPayload.NewWidget -> {
+            host.bindWidget(payload.info, WidgetController.Target.Stack(targetId))
+            true
+        }
+        else -> false
     }
 
     // Shifts the hovered page's children by cell deltas (empty map reverts).
@@ -480,6 +612,14 @@ class WorkspaceDrops(
         const val FOLDER_CENTER_ZONE = 0.35f
         const val FOLDER_PULSE_SCALE = 1.18f
         const val FOLDER_PULSE_MS = 90L
+
+        // Widget stacks: how long a widget must be held over another's
+        // middle to arm a stack, and how near the middle that is - a share
+        // of the target's size, at least half a cell each side.
+        const val STACK_HOLD_MS = 400L
+        const val STACK_ZONE_SHARE = 0.25f
+        const val STACK_ZONE_MIN = 0.5f
+        const val STACK_PULSE_SCALE = 1.04f
 
         // An icon's point is its centre, half a cell in from its cell's edge.
         const val HALF_CELL = 0.5f

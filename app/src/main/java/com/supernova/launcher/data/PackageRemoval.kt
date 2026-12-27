@@ -11,24 +11,30 @@ internal object PackageRemoval {
         userSerial: Long,
         ownUserSerial: Long
     ): LauncherModel {
-        val removed = current.items.filter { item ->
+        // Only the launcher's own user losing the app takes its widgets: the
+        // work copy of an app going leaves the personal widget alone.
+        fun gone(provider: String?) = userSerial == ownUserSerial && provider?.substringBefore('/') == packageName
+        // A stack loses only that app's widgets, and goes once none is left.
+        val stacks = current.items.filter(WidgetStacks::isStack).associate { stack ->
+            stack.id to WidgetStacks.mapMembers(stack) { member -> member.takeUnless { gone(it.widgetProvider) } }
+        }
+        val withStacks = current.copy(
+            items = current.items.mapNotNull { item -> if (item.id in stacks) stacks[item.id] else item }
+        )
+        val removed = withStacks.items.filter { item ->
             when (item.itemType) {
                 ItemType.APP,
                 ItemType.SHORTCUT -> item.packageName == packageName && item.userSerial == userSerial
-                // So only the launcher's own user losing the app takes
-                // its widgets: the work copy of an app going leaves the
-                // personal widget alone.
-                ItemType.WIDGET -> userSerial == ownUserSerial &&
-                    item.widgetProvider?.substringBefore('/') == packageName
+                ItemType.WIDGET -> gone(item.widgetProvider)
                 ItemType.FOLDER -> false
             }
         }
-        if (removed.isEmpty()) return current
+        if (removed.isEmpty() && withStacks == current) return current
         val removedIds = removed.mapTo(HashSet()) { it.id }
         val touchedFolders = removed.mapNotNullTo(LinkedHashSet()) { it.folderId }
 
-        var next = current.copy(
-            items = current.items.filterNot { it.id in removedIds },
+        var next = withStacks.copy(
+            items = withStacks.items.filterNot { it.id in removedIds },
             // Overrides for the removed app would otherwise accrete forever.
             appOverrides = current.appOverrides.filterKeys {
                 !it.startsWith("$userSerial/$packageName/")

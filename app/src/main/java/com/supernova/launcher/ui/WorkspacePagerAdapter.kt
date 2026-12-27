@@ -361,6 +361,9 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
                     "${it.swipeAction},${it.swipeActionDown},${it.swipeToOpen},${it.widgetPadding}," +
                     // A restored widget's new id swaps its placeholder for the real view.
                     "${it.appWidgetId}" +
+                    // A widget stack's other widgets; not the one in view,
+                    // which the stack's view already shows after a swipe.
+                    it.stackedWidgets.joinToString("") { member -> "+${member.id}=${member.appWidgetId}" } +
                     // Pausing an app greys its icon.
                     PausedIcon.mark(state, it) +
                     FolderIconDrawable.customIconKey(it) +
@@ -377,7 +380,7 @@ class WorkspacePagerAdapter(private val host: Host) : RecyclerView.Adapter<Recyc
         val prefs = state.prefs
         return "$items|$stack|${prefs.gridRows}x${prefs.gridCols}|${prefs.iconScale}|" +
             "${prefs.showLabels}|${prefs.subgrid}|${prefs.desktopPaddingH},${prefs.desktopPaddingV}|" +
-            "${prefs.widgetPadding},${prefs.widgetCornerRadius}|" +
+            "${prefs.widgetPadding},${prefs.widgetCornerRadius},${prefs.widgetStackSwipe},${prefs.widgetStackLoop}|" +
             "${prefs.labelSize},${prefs.labelColor},${prefs.labelShadow},${prefs.labelFont},${prefs.labelSingleLine}|" +
             "${prefs.iconSwipeIndicator}|" +
             // A rotation changes the padding and the cell arithmetic below,

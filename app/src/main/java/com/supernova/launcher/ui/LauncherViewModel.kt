@@ -1000,7 +1000,8 @@ class LauncherViewModel(
         if (!repository.modelReadable()) return null
         val model = repository.modelFlow.first()
         val searchBarWidget = preferences.snapshot().searchBarWidgetId
-        return (model.items.mapNotNull { it.appWidgetId } +
+        // A widget stack holds several (WidgetStacks).
+        return (model.items.flatMap(com.supernova.launcher.data.WidgetStacks::widgetIds) +
             model.feedCards.mapNotNull { it.appWidgetId } +
             listOfNotNull(searchBarWidget.takeIf { it != 0 })).toSet()
     }
@@ -1021,6 +1022,54 @@ class LauncherViewModel(
     }
 
     fun setWidgetId(itemId: String, appWidgetId: Int) = persist { repository.setWidgetId(itemId, appWidgetId) }
+
+    // Widget stacks (data/WidgetStacks). Each reports back on the main
+    // thread, once the change is saved or refused.
+    fun stackWidgetOnto(movingId: String, targetId: String, onDone: (Boolean) -> Unit = {}) {
+        val prefs = state.value.prefs
+        viewModelScope.launch {
+            onDone(repository.stackWidgetOnto(movingId, targetId, prefs.gridCols, prefs.gridRows))
+        }
+    }
+
+    fun addToWidgetStack(
+        targetId: String,
+        widget: com.supernova.launcher.data.StackedWidget,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch { onDone(repository.addToWidgetStack(targetId, widget)) }
+    }
+
+    fun showStackWidget(itemId: String, index: Int) = persist { repository.showStackWidget(itemId, index) }
+
+    fun removeStackWidget(itemId: String, index: Int, onDone: (com.supernova.launcher.data.StackedWidget?) -> Unit) {
+        viewModelScope.launch { onDone(repository.removeStackWidget(itemId, index)) }
+    }
+
+    fun restoreStackWidget(
+        itemId: String,
+        member: com.supernova.launcher.data.StackedWidget,
+        index: Int,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch { onDone(repository.restoreStackWidget(itemId, member, index)) }
+    }
+
+    fun editStack(
+        itemId: String,
+        order: List<String>,
+        onDone: (List<com.supernova.launcher.data.StackedWidget>) -> Unit
+    ) {
+        viewModelScope.launch { onDone(repository.editStack(itemId, order)) }
+    }
+
+    fun splitStackWidget(itemId: String, index: Int, onDone: (Boolean) -> Unit) {
+        val prefs = state.value.prefs
+        viewModelScope.launch { onDone(repository.splitStackWidget(itemId, index, prefs.gridCols, prefs.gridRows)) }
+    }
+
+    fun setStackWidgetId(itemId: String, memberId: String, appWidgetId: Int) =
+        persist { repository.setStackWidgetId(itemId, memberId, appWidgetId) }
 
     fun resizeWidget(
         itemId: String,

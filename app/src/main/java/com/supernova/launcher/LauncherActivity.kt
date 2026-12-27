@@ -445,8 +445,22 @@ class LauncherActivity :
                     target: com.supernova.launcher.ui.ShortcutTarget,
                     cell: com.supernova.launcher.ui.ShortcutPlacer.DropCell
                 ) = shortcutPlacer.pick(target, cell)
+                override fun onWidgetsStacked(before: List<LauncherItem>) = showStackedUndo(before)
             }
         )
+    }
+
+    // A widget dropped on another made a stack: Undo puts both back as they
+    // were, the moved one in its old spot or the nearest free one.
+    private fun showStackedUndo(before: List<LauncherItem>) {
+        if (before.size < 2) return
+        val undo = com.supernova.launcher.ui.UndoBar.Entry(
+            onUndo = { viewModel.restoreFolder(before) },
+            onEnd = { _, _ -> }
+        )
+        undoBar.show(binding.root, getString(R.string.widget_stack_created), UNDO_DURATION_MS, undo) { bar ->
+            if (binding.dockBar.visibility == View.VISIBLE) bar.anchorView = binding.dockBar
+        }
     }
     private var homeMenuDialog: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private val folderPopup by lazy { FolderPopup(this) }
@@ -1634,7 +1648,10 @@ class LauncherActivity :
         if (desktopPreviews.isShowing) return false
         if (::editMode.isInitialized && editMode.isOpen) return false
         val dockTop = if (binding.dockBar.visibility == View.VISIBLE) binding.dockBar.top else binding.root.height
-        return y >= binding.workspacePager.top && y < dockTop && x >= 0f
+        if (y < binding.workspacePager.top || y >= dockTop || x < 0f) return false
+        // A widget stack with a widget before the one in view has the swipe.
+        val root = IntArray(2).also(binding.root::getLocationOnScreen)
+        return !widgets.stackTakesRightwardSwipe(root[0] + x, root[1] + y)
     }
 
     private fun onDockTouchDown(ev: MotionEvent) {
@@ -4260,25 +4277,29 @@ class LauncherActivity :
                     menu.addRow(getString(R.string.remove), R.drawable.ic_menu_remove_item, MenuPlace.REMOVE) {
                         removeItemWithUndo(item)
                     }
+                    addWidgetStackRows(menu, item)
                 }
+                // In a widget stack, the rows below are about the widget in
+                // view.
+                val shown = widgets.shownStackWidget(item)
                 // The widget menu has the provider's App info, locked or not,
                 // as an app's menu does.
-                item.widgetProvider?.let(ComponentName::unflattenFromString)?.let { provider ->
+                shown.widgetProvider?.let(ComponentName::unflattenFromString)?.let { provider ->
                     menu.addRow(getString(R.string.app_info), R.drawable.ic_menu_info, MenuPlace.APP_INFO) {
                         // The provider names the package and, through the
                         // user, the profile its details open in.
-                        viewModel.appCatalog().openAppInfo(provider.packageName, provider.className, item.userSerial)
+                        viewModel.appCatalog().openAppInfo(provider.packageName, provider.className, shown.userSerial)
                     }
                 }
                 // The widget's own settings screen, for widgets that offer it
                 // after they are placed.
-                if (widgets.isReconfigurable(item.appWidgetId)) {
+                if (widgets.isReconfigurable(shown.appWidgetId)) {
                     menu.addRow(getString(R.string.widget_settings), R.drawable.ic_menu_edit) {
-                        widgets.openWidgetSettings(item.appWidgetId)
+                        widgets.openWidgetSettings(shown.appWidgetId)
                     }
                 }
-                val widgetLabel = item.appWidgetId?.let(widgets::label)
-                addExportPngRow(menu, anchor, widgetLabel ?: item.label)
+                val widgetLabel = shown.appWidgetId?.let(widgets::label)
+                addExportPngRow(menu, anchor, widgetLabel ?: shown.label)
             }
             ItemType.APP,
             ItemType.SHORTCUT -> {
@@ -4465,6 +4486,115 @@ class LauncherActivity :
         undoBar.show(host, getString(R.string.item_removed), UNDO_DURATION_MS, undo) { bar ->
             if (host === binding.root && binding.dockBar.visibility == View.VISIBLE) {
                 bar.anchorView = binding.dockBar
+            }
+        }
+    }
+
+    // Widget stacks (data/WidgetStacks): a widget adds another to make a
+    // stack or grow one; a stack's widget in view can leave it, or go out on
+    // the page as a widget of its own; Edit stack does either for any of them
+    // and orders them.
+    private fun addWidgetStackRows(menu: SupernovaPopupMenu, item: LauncherItem) {
+        menu.addRow(getString(R.string.widget_stack_add), R.drawable.ic_menu_add) {
+            widgets.showPickerForStack(item)
+        }
+        if (!com.supernova.launcher.data.WidgetStacks.isStack(item)) return
+        menu.addRow(getString(R.string.widget_stack_remove), R.drawable.ic_menu_remove) {
+            removeStackWidgetWithUndo(item.id, widgets.shownStackIndex(item))
+        }
+        menu.addRow(getString(R.string.widget_stack_split), R.drawable.ic_menu_open) {
+            splitStackWidget(item.id, widgets.shownStackIndex(item))
+        }
+        menu.addRow(getString(R.string.widget_stack_edit), R.drawable.ic_menu_sort) {
+            showWidgetStackEditor(item.id)
+        }
+    }
+
+    // The widget leaves the stack; its host id is kept while the Undo bar
+    // shows, so Undo brings the same widget back, as for a removed widget.
+    private fun removeStackWidgetWithUndo(itemId: String, index: Int) {
+        viewModel.removeStackWidget(itemId, index) { member ->
+            member ?: return@removeStackWidget
+            val widgetId = member.appWidgetId
+            if (!viewModel.state.value.prefs.undoRemove) {
+                widgetId?.let(widgets::releaseWidgetId)
+                return@removeStackWidget
+            }
+            val undo = com.supernova.launcher.ui.UndoBar.Entry(
+                onUndo = {
+                    viewModel.restoreStackWidget(itemId, member, index) { restored ->
+                        if (!restored) widgetId?.let(widgets::releaseWidgetId)
+                    }
+                },
+                onEnd = { event, _ ->
+                    if (event != Snackbar.Callback.DISMISS_EVENT_ACTION) widgetId?.let(widgets::releaseWidgetId)
+                }
+            )
+            undoBar.show(binding.root, getString(R.string.widget_stack_widget_removed), UNDO_DURATION_MS, undo) { bar ->
+                if (binding.dockBar.visibility == View.VISIBLE) bar.anchorView = binding.dockBar
+            }
+        }
+    }
+
+    private fun splitStackWidget(itemId: String, index: Int) {
+        viewModel.splitStackWidget(itemId, index) { split ->
+            if (!split) Toast.makeText(this, R.string.no_room_on_page, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Edit stack (WidgetStackEditor): the stack's widgets to reorder, take
+    // off, or add to. Its Done saves the new order at once; widgets taken off
+    // are an Undo away, as a removed widget is. Add widget saves first, then
+    // opens the picker for the stack as it is then.
+    private fun showWidgetStackEditor(itemId: String) {
+        val item = viewModel.state.value.model.items.firstOrNull { it.id == itemId }
+            ?.takeIf(com.supernova.launcher.data.WidgetStacks::isStack) ?: return
+        val shown = widgets.shownStackIndex(item)
+        val icons = com.supernova.launcher.ui.WidgetPickerIcons.of(viewModel.appCatalog())
+        val rows = com.supernova.launcher.data.WidgetStacks.members(item).mapIndexed { i, member ->
+            val packageName = member.widgetProvider
+                ?.let(android.content.ComponentName::unflattenFromString)?.packageName
+            val icon = packageName?.let {
+                icons.app(it, member.userSerial)
+                    ?: runCatching { packageManager.getApplicationIcon(it) }.getOrNull()
+            }
+            com.supernova.launcher.ui.WidgetStackEditor.Row(
+                member.id, member.appWidgetId?.let(widgets::label) ?: member.label, icon, i == shown
+            )
+        }
+        com.supernova.launcher.ui.WidgetStackEditor(
+            this, rows,
+            onDone = { order -> editStack(itemId, order) },
+            onAdd = { order ->
+                editStack(itemId, order) {
+                    viewModel.state.value.model.items.firstOrNull { it.id == itemId }?.let(widgets::showPickerForStack)
+                }
+            }
+        ).show()
+    }
+
+    private fun editStack(itemId: String, order: List<String>, then: () -> Unit = {}) {
+        // Undo puts back the stack alone: anything else moved meanwhile stays.
+        val before = viewModel.state.value.model.items.filter { it.id == itemId }
+        viewModel.editStack(itemId, order) { removed ->
+            then()
+            val ids = removed.mapNotNull { it.appWidgetId }
+            if (removed.isEmpty()) return@editStack
+            if (!viewModel.state.value.prefs.undoRemove) {
+                ids.forEach(widgets::releaseWidgetId)
+                return@editStack
+            }
+            val undo = com.supernova.launcher.ui.UndoBar.Entry(
+                onUndo = { viewModel.restoreFolder(before) },
+                onEnd = { event, _ ->
+                    if (event != Snackbar.Callback.DISMISS_EVENT_ACTION) ids.forEach(widgets::releaseWidgetId)
+                }
+            )
+            val message = resources.getQuantityString(
+                R.plurals.widget_stack_widgets_removed, removed.size, removed.size
+            )
+            undoBar.show(binding.root, message, UNDO_DURATION_MS, undo) { bar ->
+                if (binding.dockBar.visibility == View.VISIBLE) bar.anchorView = binding.dockBar
             }
         }
     }
@@ -4903,7 +5033,8 @@ class LauncherActivity :
         // The app App info shows: an icon's, a widget's provider's.
         val infoOf: Pair<String, String?>? = when (item.itemType) {
             ItemType.APP, ItemType.SHORTCUT -> item.packageName?.let { it to item.className }
-            ItemType.WIDGET -> item.widgetProvider?.let(ComponentName::unflattenFromString)
+            // A stack's: the widget in view's, as its menu's App info.
+            ItemType.WIDGET -> widgets.shownStackWidget(item).widgetProvider?.let(ComponentName::unflattenFromString)
                 ?.let { it.packageName to it.className }
             ItemType.FOLDER -> null
         }

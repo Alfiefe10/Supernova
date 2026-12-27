@@ -8,7 +8,8 @@ internal object RestoredWidgets {
 
     // What the import's message counts: widgets and widget cards with no id.
     fun needingRebind(model: LauncherModel): Int =
-        model.items.count { it.itemType == ItemType.WIDGET && it.appWidgetId == null } +
+        model.items.filter { it.itemType == ItemType.WIDGET }
+            .sumOf { item -> WidgetStacks.members(item).count { it.appWidgetId == null } } +
             model.feedCards.count { it.widgetProvider != null && it.appWidgetId == null }
 
     // Android's own restore (WidgetHostRestore) re-bound every widget under a
@@ -32,7 +33,9 @@ internal object RestoredWidgets {
                 if (item.itemType != ItemType.WIDGET) {
                     item
                 } else {
-                    item.copy(appWidgetId = remap(item.appWidgetId, item.widgetProvider))
+                    // A stack's widgets each follow the map.
+                    WidgetStacks.mapMembers(item) { it.copy(appWidgetId = remap(it.appWidgetId, it.widgetProvider)) }
+                        ?: item
                 }
             },
             feedCards = model.feedCards.map { card ->
@@ -41,17 +44,29 @@ internal object RestoredWidgets {
         )
     }
 
+    // A widget id just bound is the new widget's alone. Android hands a freed
+    // id out again, so a layout still naming it - a dead id an older build's
+    // sweep or a cleared host left behind - would show the new widget twice,
+    // or in a stack twice over, and freeing that holder would take the new
+    // widget's id with it. Every other holder loses it, as a stale id does at
+    // an import, and waits for a bind of its own.
+    fun withIdClaimed(model: LauncherModel, appWidgetId: Int): LauncherModel {
+        val held = model.items.any { appWidgetId in WidgetStacks.widgetIds(it) } ||
+            model.feedCards.any { it.appWidgetId == appWidgetId }
+        if (!held) return model
+        return withStaleCleared(model) { id, _ -> id != appWidgetId }
+    }
+
     fun withStaleCleared(
         model: LauncherModel,
         widgetBound: (appWidgetId: Int, provider: String?) -> Boolean
     ): LauncherModel = model.copy(
         items = model.items.map { item ->
-            val id = item.appWidgetId
-            if (item.itemType == ItemType.WIDGET && id != null && !widgetBound(id, item.widgetProvider)) {
-                item.copy(appWidgetId = null)
-            } else {
-                item
-            }
+            if (item.itemType != ItemType.WIDGET) return@map item
+            WidgetStacks.mapMembers(item) { member ->
+                val id = member.appWidgetId
+                if (id != null && !widgetBound(id, member.widgetProvider)) member.copy(appWidgetId = null) else member
+            } ?: item
         },
         feedCards = model.feedCards.map { card ->
             val id = card.appWidgetId
