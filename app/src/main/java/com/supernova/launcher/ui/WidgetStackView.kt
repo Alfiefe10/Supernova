@@ -13,6 +13,7 @@ import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import com.supernova.launcher.R
+import com.supernova.launcher.widget.SupernovaWidgetHostView
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -110,6 +111,7 @@ class WidgetStackView(context: Context) : FrameLayout(context) {
                 val child = getChildAt(i)
                 if (child in views) continue
                 // A widget leaving the stack goes as it would stand alone.
+                (child as? SupernovaWidgetHostView)?.holdUpdates = false
                 child.visibility = View.VISIBLE
                 child.translationX = 0f
                 child.translationY = 0f
@@ -142,7 +144,9 @@ class WidgetStackView(context: Context) : FrameLayout(context) {
     }
 
     // The widget in view sits `offset` along the axis, `target` beside it
-    // coming in; the others rest unseen in place.
+    // coming in; the others rest unseen in place, their updates held
+    // (SupernovaWidgetHostView.holdUpdates) - the stack's whole saving: a
+    // widget out of view inflates, applies and lays out nothing.
     internal fun place(offset: Float, target: Int) {
         val size = extent.toFloat()
         members.forEachIndexed { i, view ->
@@ -151,11 +155,25 @@ class WidgetStackView(context: Context) : FrameLayout(context) {
                 i == target && offset != 0f -> if (offset < 0) offset + size else offset - size
                 else -> null
             }
+            (view as? SupernovaWidgetHostView)?.holdUpdates = position == null
             view.visibility = if (position != null) View.VISIBLE else View.INVISIBLE
             view.translationX = if (horizontal) position ?: 0f else 0f
             view.translationY = if (horizontal) 0f else position ?: 0f
         }
         invalidate()
+    }
+
+    // A finger on the stack: the widgets a swipe could bring in take what
+    // they held now, so it has landed (inflated off the main thread) by the
+    // time one slides in. A press that comes to nothing holds them again.
+    internal fun warmNeighbours(warm: Boolean) {
+        if (!warm) {
+            if (!gesture.swiping) place(0f, -1)
+            return
+        }
+        listOf(1, -1).map { stackNeighbour(shown, members.size, loop, it) }.forEach { i ->
+            (members.getOrNull(i) as? SupernovaWidgetHostView)?.holdUpdates = false
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = gesture.onIntercept(ev)

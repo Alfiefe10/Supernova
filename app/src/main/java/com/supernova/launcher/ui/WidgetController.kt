@@ -404,7 +404,7 @@ class WidgetController(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchedWidget = widgetHostUnder(ev.rawX, ev.rawY)
-                scrollingWidget = touchedWidget?.takeIf { it.hasScrollableContent() }
+                scrollingWidget = touchedWidget?.takeIf { it.hasScrollableContent }
                 // A stack swiped up and down has the vertical stream from the
                 // down, as a widget's own list does; one swiped across takes
                 // it once its swipe starts, below.
@@ -773,6 +773,8 @@ class WidgetController(
         val widgetId = item.appWidgetId ?: return fallbackWidgetView(item)
         val hostView = hostViewFor(widgetId) ?: return fallbackWidgetView(item)
         hostView.visibility = View.VISIBLE
+        // Its updates may have been held while it was out of view in a stack.
+        (hostView as? SupernovaWidgetHostView)?.holdUpdates = false
         // Rebound every bind: the closure must see the item's current cell
         // and spans, not the ones from when the view was first created.
         hostView.setOnLongClickListener { v ->

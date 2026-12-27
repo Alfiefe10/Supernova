@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.widget.RemoteViews
 import com.supernova.launcher.ui.PendingStarts
 import android.widget.TextView
 import java.util.Collections
@@ -78,6 +79,7 @@ private class WidgetClickContext(base: Context) : ContextWrapper(base) {
 //    (the children receive a cancel), mirroring Launcher3's helper.
 // 3. Reporting when the hosted content is driving the gesture, so the home
 //    swipe gestures can stay off a widget the user is scrolling.
+// 5. Holding updates for a widget out of view (see holdUpdates).
 class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     init {
@@ -195,6 +197,18 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         super.setClipToOutline(clip)
     }
 
+    // A widget stack's widget out of view (WidgetStackView) takes no update
+    // - no inflation, no apply, no layout - and keeps only the newest, which
+    // lands when it is let go, before it is seen (UpdateHold).
+    var holdUpdates: Boolean
+        get() = updateHold.holding
+        set(value) = updateHold.hold(value) { super.updateAppWidget(it) }
+
+    private val updateHold = UpdateHold<RemoteViews?>()
+
+    override fun updateAppWidget(remoteViews: RemoteViews?) =
+        updateHold.offer(remoteViews) { super.updateAppWidget(it) }
+
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
         super.setAppWidget(appWidgetId, info)
         // setAppWidget is where the framework applies its default padding.
@@ -231,7 +245,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 longPressFired = false
-                contentOwnsTouch = hasScrollableContent()
+                contentOwnsTouch = hasScrollableContent
                 downX = ev.x
                 downY = ev.y
                 postDelayed(longPressCheck, ViewConfiguration.getLongPressTimeout().toLong())
@@ -282,7 +296,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     // Scrollable content announces itself up front, before the finger has
     // moved far enough for anything to claim the stream.
-    fun hasScrollableContent(): Boolean = scrollsVertically(this)
+    val hasScrollableContent: Boolean get() = scrollsVertically(this)
 
     // The workspace pager calls this on children when it takes over the
     // gesture for a page swipe.
@@ -290,6 +304,46 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         super.cancelLongPress()
         removeCallbacks(longPressCheck)
         longPressFired = false
+    }
+}
+
+// What SupernovaWidgetHostView.holdUpdates does with a widget's updates,
+// pure for tests. Held, an update is kept, not applied, the newest replacing
+// the one before: the service sends a widget's whole layout every time (a
+// partial update arrives merged into the last), so the newest is all there
+// is to keep. Let go, the kept one is applied. A widget with nothing shown
+// yet takes its first update whatever the hold.
+internal class UpdateHold<T> {
+    var holding = false
+        private set
+    private var hasContent = false
+    private var kept = false
+    private var update: T? = null
+
+    fun offer(next: T, apply: (T) -> Unit) {
+        if (holding && hasContent) {
+            update = next
+            kept = true
+            return
+        }
+        clear()
+        hasContent = true
+        apply(next)
+    }
+
+    fun hold(on: Boolean, apply: (T) -> Unit) {
+        if (holding == on) return
+        holding = on
+        if (on || !kept) return
+        @Suppress("UNCHECKED_CAST")
+        val next = update as T
+        clear()
+        apply(next)
+    }
+
+    private fun clear() {
+        kept = false
+        update = null
     }
 }
 

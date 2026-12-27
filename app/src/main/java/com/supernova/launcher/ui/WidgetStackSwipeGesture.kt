@@ -51,6 +51,7 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 deciding = false
                 velocity = velocity.recycled()
+                stack.warmNeighbours(false)
             }
         }
         return swiping
@@ -94,6 +95,7 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
         downX = ev.x
         downY = ev.y
         deciding = true
+        stack.warmNeighbours(true)
         velocity = velocity.recycled() ?: VelocityTracker.obtain().also { it.addMovement(ev) }
         if (stack.horizontal) stack.parent?.requestDisallowInterceptTouchEvent(true)
     }
