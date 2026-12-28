@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This fork installs beside the official app (applicationIdSuffix), so the
+     names the system shows say which is which, as in debug builds. -->
+<resources>
+    <string name="app_label">Super Launcher+</string>
+    <string name="settings_launcher_label">Super Launcher+ Settings</string>
+    <string name="action_shortcut_label">Super Launcher+ action</string>
+</resources>

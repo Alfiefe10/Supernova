@@ -62,7 +62,10 @@ android {
             // left out of the translations, and text cut off once longer.
             isPseudoLocalesEnabled = true
         }
+        // This fork's own app, beside the official one: another id and name.
         release {
+            applicationIdSuffix = ".alfiefe"
+            versionNameSuffix = "-carpetas"
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
