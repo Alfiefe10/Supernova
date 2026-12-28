@@ -60,7 +60,7 @@
     </plurals>
     <string name="no_room_on_page">No room on this page</string>
     <string name="no_room_anywhere">No room on any page</string>
-    <string name="widget_not_in_dock">Widgets can\'t go in the dock</string>
+    <string name="widget_not_in_dock">This widget doesn’t fit in the dock</string>
     <string name="shortcut_not_in_dock">Add it to the home screen first, then move it to the dock</string>
     <string name="added_to_page">Added to page %1$d</string>
     <string name="widget_span">%1$d × %2$d</string>
@@ -1074,7 +1074,12 @@
     <!-- Under Popup menu items: how many extra rows each menu has. -->
     <string name="popup_rows_summary">%1$d on Home · %2$d in the drawer</string>
     <!-- What appears in an app icon's long-press menu. -->
-    <string name="popup_shortcuts">Show app shortcuts</string>
+    <string name="popup_shortcut_mode">App shortcuts</string>
+    <string name="popup_shortcuts_show">Show</string>
+    <string name="popup_shortcuts_hide">Hide</string>
+    <string name="popup_shortcuts_minimised">Minimised</string>
+    <!-- Expands the app actions again when its shortcuts are open. -->
+    <string name="popup_expand_menu">Menu</string>
     <string name="popup_notifications">Show notifications</string>
     <string name="popup_row_store">Show in store</string>
     <string name="popup_row_close_app">Close app</string>
@@ -1333,4 +1338,7 @@
     <string name="a11y_taller">Make taller</string>
     <string name="a11y_shorter">Make shorter</string>
     <string name="a11y_no_room">No free spot there</string>
+    <string name="search_chip_add">Add provider</string>
+    <string name="search_chip_edit">Edit %1$s</string>
+    <string name="search_chip_invalid" formatted="false">Enter an HTTPS URL with %s where the search goes</string>
 </resources>

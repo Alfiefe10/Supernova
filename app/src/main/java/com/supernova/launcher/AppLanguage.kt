@@ -26,18 +26,22 @@ object AppLanguage {
     // the same entry. Each is named in itself, for someone who can't read
     // the language the app shows now. AppLanguageTest holds this to res.
     val LANGUAGES = listOf(
+        Language("cs", "Čeština"),
         Language("de", "Deutsch"),
         Language("en-US", "English"),
         Language("es", "Español"),
         Language("fr", "Français"),
         Language("it", "Italiano"),
+        Language("hu", "Magyar"),
+        Language("nl", "Nederlands"),
         Language("pl", "Polski"),
         Language("pt-BR", "Português (Brasil)"),
         Language("tr", "Türkçe"),
         Language("el", "Ελληνικά"),
         Language("ru", "Русский"),
         Language("ja", "日本語"),
-        Language("zh-CN", "简体中文")
+        Language("zh-CN", "简体中文"),
+        Language("zh-TW", "繁體中文")
     )
 
     // The language picked, as a BCP 47 tag, or null to follow the phone.
@@ -49,9 +53,18 @@ object AppLanguage {
     // (en-GB picked in the phone's settings is English); -1 for none.
     fun indexOf(tag: String?, languages: List<Language> = LANGUAGES): Int {
         if (tag.isNullOrEmpty()) return -1
-        val language = Locale.forLanguageTag(tag).language
+        val locale = Locale.forLanguageTag(tag)
+        val language = locale.language
         return languages.indexOfFirst { it.tag.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }
+            ?: languages.indexOfFirst { it.tag == "zh-TW" && locale.isTraditionalChinese() }.takeIf { it >= 0 }
             ?: languages.indexOfFirst { Locale.forLanguageTag(it.tag).language == language }
+    }
+
+    // Android can include a script or a region in a Chinese locale tag.
+    private fun Locale.isTraditionalChinese(): Boolean = language == "zh" && when (script) {
+        "Hant" -> true
+        "" -> country in setOf("TW", "HK", "MO")
+        else -> false
     }
 
     // The name a tag is shown by: its own name when Super Launcher ships it,

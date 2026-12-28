@@ -43,6 +43,7 @@ import com.supernova.launcher.data.LauncherPrefs
 import com.supernova.launcher.data.LauncherRepository
 import com.supernova.launcher.data.PausedApps
 import com.supernova.launcher.data.Pref
+import com.supernova.launcher.data.PrefWrite
 import com.supernova.launcher.data.PrefSpec
 import com.supernova.launcher.data.PrivateSpace
 import com.supernova.launcher.data.TabFolders
@@ -162,10 +163,25 @@ class LauncherViewModel(
     // need more than their own key written keep a function of their own.
     fun <T : Any> set(spec: PrefSpec<T>, value: T) = persist { preferences.set(spec, value) }
 
+    // OK commits both orientations together, even if Settings closes while
+    // DataStore is still processing an earlier write (#760).
+    fun setDrawerGrid(rows: Int, columns: Int, rowsLand: Int, columnsLand: Int) = persist {
+        withContext(kotlinx.coroutines.NonCancellable) {
+            preferences.setAll(
+                listOf(
+                    PrefWrite(Pref.drawerRows, rows),
+                    PrefWrite(Pref.drawerColumns, columns),
+                    PrefWrite(Pref.drawerRowsLand, rowsLand),
+                    PrefWrite(Pref.drawerColumnsLand, columnsLand)
+                )
+            )
+        }
+    }
+
     // Several settings in one write (the first run's looks). With replant,
     // the planted first-run layout is built again for the grid they set; not
     // once the first run is done, as a restored backup marks it.
-    fun setAll(writes: List<com.supernova.launcher.data.PrefWrite<*>>, replant: Boolean = false) = persist {
+    fun setAll(writes: List<PrefWrite<*>>, replant: Boolean = false) = persist {
         preferences.setAll(writes)
         if (replant && !preferences.onboardingDone()) {
             val prefs = preferences.snapshot()
@@ -688,7 +704,7 @@ class LauncherViewModel(
     private fun themedIconSignature(prefs: com.supernova.launcher.data.LauncherPrefs): String {
         val night = isNightMode(prefs)
         return "${prefs.themedIcons}|${prefs.themedIconsAutogen}|${prefs.paletteSource}|${prefs.paletteSeed}|" +
-            "${prefs.accentColor}|${prefs.themeMode}|$night"
+            "${prefs.accentColor}|${prefs.customAccentColor}|${prefs.themeMode}|$night"
     }
 
     // The launcher's own dark or light, Schedule's and Auto's windows
@@ -751,7 +767,7 @@ class LauncherViewModel(
             com.supernova.launcher.ui.theme.ThemedColors.inMode(app, night),
             prefs.paletteSource,
             prefs.paletteSeed,
-            fallbackSeed = com.supernova.launcher.ui.theme.ThemeEngine.accentColor(app, prefs.accentColor)
+            fallbackSeed = com.supernova.launcher.ui.theme.ThemeEngine.accentColor(app, prefs)
         )
         val themed = com.supernova.launcher.ui.theme.ThemedColors
         return themed.plate(night).of(palette) to themed.glyph(night).of(palette)
@@ -950,7 +966,9 @@ class LauncherViewModel(
         }
     }
 
-    fun moveItemToDock(itemId: String, rank: Int) = persist { repository.moveItemToDock(itemId, rank) }
+    fun moveItemToDock(itemId: String, rank: Int) = persist {
+        repository.moveItemToDock(itemId, rank, state.value.prefs.dockCount)
+    }
 
     fun mergeIntoDock(item: LauncherItem, rank: Int) = persist { repository.mergeIntoDock(item, rank) }
 
@@ -968,24 +986,10 @@ class LauncherViewModel(
     fun reorderFolder(folderId: String, orderedIds: List<String>) =
         persist { repository.reorderFolder(folderId, orderedIds) }
 
-    fun addWidget(
-        page: Int,
-        cellX: Int,
-        cellY: Int,
-        appWidgetId: Int,
-        provider: String,
-        label: String,
-        spanX: Int,
-        spanY: Int,
-        displace: List<WorkspaceGeometry.ReorderMove> = emptyList(),
-        userSerial: Long = 0L
-    ) {
+    fun addWidget(widget: LauncherItem, displace: List<WorkspaceGeometry.ReorderMove>) {
         val prefs = state.value.prefs
         viewModelScope.launch {
-            repository.addWidget(
-                page, cellX, cellY, prefs.gridCols, prefs.gridRows, appWidgetId, provider, label, spanX, spanY,
-                displace, userSerial
-            )
+            repository.addWidget(widget, prefs.gridCols, prefs.gridRows, displace, prefs.dockCount)
         }
     }
 
@@ -1030,7 +1034,8 @@ class LauncherViewModel(
     ) {
         val prefs = state.value.prefs
         viewModelScope.launch {
-            if (repository.resizeWidget(itemId, rect, prefs.gridCols, prefs.gridRows)) onSaved() else onRefused()
+            val saved = repository.resizeWidget(itemId, rect, prefs.gridCols, prefs.gridRows, prefs.dockCount)
+            if (saved) onSaved() else onRefused()
         }
     }
 
@@ -1116,7 +1121,8 @@ class LauncherViewModel(
     fun restoreItems(items: List<LauncherItem>) {
         val prefs = state.value.prefs
         viewModelScope.launch {
-            repository.restoreItems(items, prefs.gridCols, prefs.gridRows, prefs.dockCount * prefs.dockPages.coerceAtLeast(1))
+            val slots = prefs.dockCount * prefs.dockPages.coerceAtLeast(1)
+            repository.restoreItems(items, prefs.gridCols, prefs.gridRows, slots, prefs.dockCount)
         }
     }
 
@@ -1732,14 +1738,12 @@ class LauncherViewModel(
 
     fun addPageFirst() = persist { repository.addPageFirst() }
 
-    fun removePage(page: Int, onRemoved: (() -> Unit)? = null) {
+    fun removePage(page: Int, onRemoved: (() -> Unit)? = null) =
         viewModelScope.launch { if (repository.removePage(page)) onRemoved?.invoke() }
-    }
 
     // A page with its content (#215); onRemoved hears what went, for Undo.
-    fun removePageWithItems(page: Int, onRemoved: (com.supernova.launcher.data.RemovedPage) -> Unit) {
+    fun removePageWithItems(page: Int, onRemoved: (com.supernova.launcher.data.RemovedPage) -> Unit) =
         viewModelScope.launch { repository.removePageWithItems(page)?.let(onRemoved) }
-    }
 
     fun restorePage(removed: com.supernova.launcher.data.RemovedPage) =
         persist { repository.restorePage(removed) }

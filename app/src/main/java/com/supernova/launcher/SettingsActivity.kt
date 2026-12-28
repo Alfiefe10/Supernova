@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +57,8 @@ import com.supernova.launcher.gesture.HomeButtonAction
 import com.supernova.launcher.notification.SupernovaNotificationListener
 import com.supernova.launcher.ui.Animations
 import com.supernova.launcher.ui.ChoiceMenu
+import com.supernova.launcher.ui.FadingCheckBox
+import com.supernova.launcher.ui.FadingTextView
 import com.supernova.launcher.ui.FolderIconDrawable
 import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.LabelStyler
@@ -463,7 +464,7 @@ class SettingsActivity : AppCompatActivity() {
                 val prefs = viewModel.state.value.prefs
                 val palette = com.supernova.launcher.ui.theme.PaletteFactory.resolve(
                     this, prefs.paletteSource, prefs.paletteSeed,
-                    com.supernova.launcher.ui.theme.ThemeEngine.accentColor(this, prefs.accentColor)
+                    com.supernova.launcher.ui.theme.ThemeEngine.accentColor(this, prefs)
                 )
                 ColorSheet(this, palette, pick).show(onPick)
             },
@@ -720,7 +721,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun recreateForAccent(prefs: LauncherPrefs) {
         if (stylePickerOpen) return
         val accent = com.supernova.launcher.ui.theme.CustomAccent.settingsAccent(this, prefs)
-            ?: ThemeEngine.accentColor(this, prefs.accentColor)
+            ?: ThemeEngine.accentColor(this, prefs)
         val text = com.supernova.launcher.ui.theme.CustomAccent.settingsText(this, prefs)
         if (accent != appliedAccent || text != appliedText) {
             appliedAccent = accent
@@ -1726,10 +1727,7 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle(R.string.drawer_grid)
             .setView(dialogBinding.root)
             .setPositiveButton(R.string.ok) { _, _ ->
-                viewModel.set(Pref.drawerRows, portrait[0])
-                viewModel.set(Pref.drawerColumns, portrait[1])
-                viewModel.set(Pref.drawerRowsLand, landscape[0])
-                viewModel.set(Pref.drawerColumnsLand, landscape[1])
+                viewModel.setDrawerGrid(portrait[0], portrait[1], landscape[0], landscape[1])
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -1781,6 +1779,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         val resolved = Styles.resolve(this, prefs).of(SurfaceId.FOLDER)
+        val defaultPlate = FolderIconDrawable.settingsPlate(this)
 
         fun refresh() {
             dialogBinding.shapeValue.text = if (shapeName.isEmpty()) {
@@ -1789,24 +1788,23 @@ class SettingsActivity : AppCompatActivity() {
                 getString(EnumLabels.of(IconShape.fromName(shapeName)))
             }
             // The plate's own colour only counts while it doesn't match.
-            val colorShown = if (dialogBinding.matchColorCheck.isChecked) View.GONE else View.VISIBLE
+            val match = dialogBinding.matchColorCheck.isChecked
+            val colorShown = if (match) View.GONE else View.VISIBLE
             dialogBinding.colorRow.visibility = colorShown
             dialogBinding.colorDivider.visibility = colorShown
             dialogBinding.colorValue.text = plateColorLabel(plateColor)
             dialogBinding.folderIconPreview.setImageDrawable(
-                com.supernova.launcher.ui.FolderIconDrawable(
+                FolderIconDrawable(
                     sampleIcons,
                     dp(FOLDER_PREVIEW_DP),
                     style = prefs.folderPreviewStyle,
-                    plateColor = com.supernova.launcher.ui.FolderIconDrawable.plateColor(
-                        dialogBinding.matchColorCheck.isChecked, plateColor, resolved.surface
-                    ),
-                    shape = com.supernova.launcher.ui.FolderIconDrawable.plateShape(shapeName, prefs),
+                    plateColor = FolderIconDrawable.plateColor(match, plateColor, resolved.surface, defaultPlate),
+                    shape = FolderIconDrawable.plateShape(shapeName, prefs),
                     customSpec = CustomShapeSpec.decode(prefs.iconShapeCustom),
                     outlineColor = if (dialogBinding.outlineCheck.isChecked) resolved.accent else 0,
                     outlineWidthPx = 2f * resources.displayMetrics.density,
                     prioritizeFirst = prefs.folderPrioritizeFirst,
-                    glass = com.supernova.launcher.ui.FolderIconDrawable.glassFor(prefs),
+                    glass = FolderIconDrawable.glassFor(prefs, match, plateColor),
                     shadow = prefs.iconShadow
                 )
             )
@@ -1830,9 +1828,9 @@ class SettingsActivity : AppCompatActivity() {
         dialogBinding.colorRow.setOnClickListener {
             val palette = com.supernova.launcher.ui.theme.PaletteFactory.resolve(
                 this, prefs.paletteSource, prefs.paletteSeed,
-                com.supernova.launcher.ui.theme.ThemeEngine.accentColor(this, prefs.accentColor)
+                com.supernova.launcher.ui.theme.ThemeEngine.accentColor(this, prefs)
             )
-            val pick = ColorPick(R.string.folder_plate_color, plateColor, FolderIconDrawable.DEFAULT_PLATE_COLOR)
+            val pick = ColorPick(R.string.folder_plate_color, plateColor, defaultPlate)
             ColorSheet(this, palette, pick).show { plateColor = it; refresh() }
         }
         listOf(
@@ -2042,7 +2040,7 @@ class SettingsActivity : AppCompatActivity() {
             alpha = if (isEnabled) 1f else DISABLED_ALPHA
         }
         kinds.forEach { kind ->
-            column.addView(android.widget.CheckBox(this).apply {
+            column.addView(FadingCheckBox(this).apply {
                 text = resetKindLabel(kind, count.of(kind))
                 minHeight = dpPx(TICK_ROW_MIN_DP)
                 // The box drawable has no inset of its own.
@@ -2248,28 +2246,10 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    // Multi-select over the whole chip set; the stored order follows the enum,
-    // which is the order the row draws them in.
     private fun showSearchChipsEditor() {
-        val all = com.supernova.launcher.search.SearchChip.entries
-        val labels = all.map { getString(EnumLabels.of(it)) }.toTypedArray()
-        val selected = com.supernova.launcher.search.SearchChip
-            .decode(viewModel.state.value.prefs.searchChips)
-        val checked = BooleanArray(all.size) { all[it] in selected }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.search_chips)
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
-            .setPositiveButton(R.string.ok) { _, _ ->
-                viewModel.set(
-                    Pref.searchChips,
-                    com.supernova.launcher.search.SearchChip.encode(
-                        all.filterIndexed { index, _ -> checked[index] }
-                    )
-                )
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        com.supernova.launcher.ui.settings.SearchChipsEditor(this, viewModel.state.value.prefs).show { writes ->
+            viewModel.setAll(writes)
+        }
     }
 
     // The app pickers: search, ticked apps first, and nothing applied until
@@ -2547,7 +2527,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         fun header(titleRes: Int) {
-            column.addView(android.widget.TextView(this).apply {
+            column.addView(FadingTextView(this).apply {
                 text = getString(titleRes)
                 setTextColor(com.supernova.launcher.ui.theme.CustomAccent.of(column))
                 textSizeOf(R.dimen.text_secondary)
@@ -2560,7 +2540,7 @@ class SettingsActivity : AppCompatActivity() {
             selected: MutableSet<com.supernova.launcher.ui.PopupExtraRow>
         ) {
             choices.forEach { row ->
-                column.addView(android.widget.CheckBox(this).apply {
+                column.addView(FadingCheckBox(this).apply {
                     text = getString(EnumLabels.of(row))
                     // The box drawable has no inset of its own.
                     setPaddingRelative(dpPx(12), paddingTop, paddingEnd, paddingBottom)

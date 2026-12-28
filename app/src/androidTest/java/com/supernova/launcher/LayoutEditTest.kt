@@ -3,6 +3,7 @@ package com.supernova.launcher
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Point
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -125,6 +126,49 @@ class LayoutEditTest {
     }
 
     @Test
+    fun doubleTapRemoveInEditHomeKeepsTheFirstPageUndoable() {
+        val icons = List(3) { page ->
+            LauncherItem(
+                id = "page-$page", itemType = ItemType.APP, page = page, label = "Page $page",
+                packageName = appId, className = "com.supernova.launcher.SettingsLauncherAlias"
+            )
+        }
+        val prefs = prefsBefore.copy(desktopLocked = false, undoRemove = true, infiniteScroll = false)
+        val raw = Json.encodeToString(BackupPayload(1, 0L, LauncherModel(items = icons, pageCount = 3), prefs))
+        runBlocking { graph.repository.importBackup(raw, { _, _ -> true }, { _, _ -> false }) }
+        device.waitForIdle()
+        onLauncher { it.findViewById<ViewPager2>(R.id.workspacePager).setCurrentItem(0, false) }
+        device.waitForIdle()
+        fun bounds(id: Int) = android.graphics.Rect().also { rect ->
+            onLauncher { assertTrue(it.findViewById<View>(id).getGlobalVisibleRect(rect)) }
+        }
+        val pager = bounds(R.id.workspacePager)
+        val x = pager.centerX()
+        val y = pager.centerY()
+        device.swipe(x, y, x, y, 160)
+        assertTrue("Edit Home did not open", shows("editRemovePage"))
+        device.waitForIdle()
+        // Input injection can take longer than the double-tap window on CI.
+        // Deliver both clicks together. PageRemovalTest covers the timing boundary.
+        onLauncher { activity ->
+            val remove = activity.findViewById<View>(R.id.editRemovePage)
+            assertTrue(remove.isShown && remove.isEnabled)
+            repeat(2) { assertTrue(remove.performClick()) }
+        }
+        assertTrue("Undo did not appear", shows("snackbar_action"))
+        fun checkPages(expected: List<LauncherItem>) {
+            val model = runBlocking { graph.repository.modelFlow.first() }
+            assertEquals(expected.size, model.pageCount)
+            assertEquals(expected, model.items.sortedBy { it.page })
+        }
+        checkPages(listOf(icons[1].copy(page = 0), icons[2].copy(page = 1)))
+        val undo = bounds(com.google.android.material.R.id.snackbar_action)
+        device.click(undo.centerX(), undo.centerY())
+        assertNotNull(awaitItem(icons.first().id) { it.page == 0 })
+        checkPages(icons)
+    }
+
+    @Test
     fun anIconDragsToAFreeCell() {
         assumeFalse("the desktop is locked", prefsBefore.desktopLocked)
         val cols = prefsBefore.gridCols
@@ -241,6 +285,42 @@ class LayoutEditTest {
     }
 
     @Test
+    fun pullingDownAtDrawerTopOpensSearchOverTheDrawer() =
+        pullForSearch(DrawerStyle.VERTICAL_GRID, "drawerRecycler", down = true)
+
+    @Test
+    fun pullingDownOnADrawerPageOpensSearch() =
+        pullForSearch(DrawerStyle.PAGED_GRID, "drawerPager", down = true)
+
+    @Test
+    fun pullingUpOnADrawerPageStillOpensSearch() =
+        pullForSearch(DrawerStyle.PAGED_GRID, "drawerPager", down = false)
+
+    private fun pullForSearch(style: DrawerStyle, id: String, down: Boolean) {
+        runBlocking {
+            graph.preferences.set(Pref.drawerStyle, style)
+            graph.preferences.set(Pref.drawerAutoKeyboard, false)
+            graph.preferences.set(Pref.drawerRememberPosition, false)
+            graph.preferences.set(Pref.drawerPullToSearch, true)
+        }
+        device.waitForIdle()
+        context.startActivity(ExternalActions.intentFor(context, GestureBinding(GestureAction.OPEN_DRAWER)))
+        assertTrue(shows(id))
+        device.waitForIdle()
+        val area = checkNotNull(device.findObject(By.res(appId, id))).visibleBounds
+        val x = area.centerX()
+        val distance = area.height() / 4 * if (down) 1 else -1
+        device.swipe(x, area.centerY() - distance, x, area.centerY() + distance, 24)
+        assertTrue("Search did not open", shows("searchInput"))
+        device.waitForIdle()
+        device.pressBack()
+        device.waitForIdle()
+        if (device.hasObject(By.res(appId, "searchInput"))) device.pressBack()
+        assertTrue("The pull dismissed the drawer", shows(id))
+        device.pressBack()
+    }
+
+    @Test
     fun zoomReturnsToAVisibleDefaultPage() {
         runBlocking {
             graph.preferences.set(Pref.removeEmptyPages, false)
@@ -316,6 +396,59 @@ class LayoutEditTest {
         onLauncher { checkNotNull(tabs.getTabAt(0)).select() }
         device.waitForIdle()
         onLauncher { assertEquals(before, anchor()) }
+        device.pressBack()
+    }
+
+    @Test
+    fun pagedDrawerCrossesTabsAtPageBoundaries() {
+        val members = graph.catalog.listLaunchableApps().filterNot { it.work || it.privateSpace }
+            .take(8).map { "${it.userSerial}/${it.packageName}/${it.className}" }.toSet()
+        runBlocking {
+            graph.preferences.set(Pref.drawerStyle, DrawerStyle.PAGED_GRID)
+            graph.preferences.set(Pref.drawerColumns, 2)
+            graph.preferences.set(Pref.drawerRows, 2)
+            graph.preferences.set(Pref.drawerInfiniteScroll, false)
+            graph.preferences.set(Pref.drawerAutoKeyboard, false)
+            graph.preferences.set(Pref.drawerRememberPosition, false)
+            graph.preferences.set(Pref.drawerTabBar, com.supernova.launcher.ui.DrawerTabBar.TOP)
+            graph.preferences.set(Pref.drawerHideAllTab, false)
+            graph.preferences.set(Pref.drawerDefaultTab, "")
+            graph.preferences.set(Pref.drawerTabsNoSwipe, false)
+            graph.preferences.set(Pref.drawerTabsLoop, false)
+            graph.preferences.set(Pref.drawerGroups, setOf(DrawerGroup("Other", members, keepInMain = true).encode()))
+        }
+        device.waitForIdle()
+        context.startActivity(ExternalActions.intentFor(context, GestureBinding(GestureAction.OPEN_DRAWER)))
+        assertTrue(shows("drawerPager"))
+        device.waitForIdle()
+        lateinit var pager: ViewPager2
+        lateinit var tabs: com.google.android.material.tabs.TabLayout
+        var last = 0
+        onLauncher {
+            pager = it.findViewById(R.id.drawerPager)
+            tabs = it.findViewById(R.id.drawerTabs)
+            last = checkNotNull(pager.adapter).itemCount - 1
+            assertTrue(last > 0)
+            pager.setCurrentItem(last, false)
+        }
+        device.waitForIdle()
+        val area = checkNotNull(device.findObject(By.res(appId, "drawerPager"))).visibleBounds
+        val quarter = area.width() / 4
+        val dx = if (pager.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) -quarter else quarter
+        fun swipe(distance: Int) {
+            device.swipe(area.centerX() + distance, area.centerY(), area.centerX() - distance, area.centerY(), 22)
+            device.waitForIdle()
+        }
+        swipe(dx)
+        onLauncher {
+            assertEquals(1, tabs.selectedTabPosition)
+            assertEquals(0, pager.currentItem)
+        }
+        swipe(-dx)
+        onLauncher {
+            assertEquals(0, tabs.selectedTabPosition)
+            assertEquals(last, pager.currentItem)
+        }
         device.pressBack()
     }
 

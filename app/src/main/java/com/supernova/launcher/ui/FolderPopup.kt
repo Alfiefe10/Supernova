@@ -18,6 +18,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.PopupWindow
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
@@ -26,9 +27,27 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.supernova.launcher.R
 import com.supernova.launcher.data.LauncherItem
+import com.supernova.launcher.databinding.FolderFooterBinding
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
+
+private const val DIVIDER_ALPHA = 0x1C
+private const val COUNT_ALPHA = 0xB3
+
+internal fun FolderFooterBinding.applyFooterColors(text: Int) {
+    val line = ColorUtils.setAlphaComponent(text, DIVIDER_ALPHA)
+    val clear = ColorUtils.setAlphaComponent(text, 0)
+    // Fade the outer quarters and keep the middle half at full divider opacity.
+    folderDivider.background = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(clear, line, line, line, clear)
+    )
+    folderTitle.setTextColor(text)
+    folderCount.setTextColor(ColorUtils.setAlphaComponent(text, COUNT_ALPHA))
+    folderEditButton.imageTintList = android.content.res.ColorStateList.valueOf(text)
+    folderAction.setTextColor(text)
+}
 
 // Back is handled by PopupWindow itself. Speak while its content still
 // has focus, before dismiss hands the window back to the launcher (#650).
@@ -162,7 +181,8 @@ class FolderPopup(private val context: Context) {
         parts.stop()
         val binding = parts.takeCard()
         adapter.newTile = parts::takeTile
-        binding.folderTitle.setText(title)
+        val footer = binding.folderFooter
+        footer.folderTitle.setText(title)
 
         if (cornerRadiiDp != null) {
             // Style-engine corners replace the stock drawable outright.
@@ -194,8 +214,8 @@ class FolderPopup(private val context: Context) {
         // clear the rest of the time, not gone, so the row keeps its height
         // and a screen reader still has words for the field.
         val text = textColor ?: context.getColor(com.supernova.launcher.R.color.textPrimary)
-        binding.folderTitle.setTextColor(text)
-        binding.folderTitle.setHintTextColor(
+        footer.applyFooterColors(text)
+        footer.folderTitle.setHintTextColor(
             android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                 intArrayOf(
@@ -204,12 +224,9 @@ class FolderPopup(private val context: Context) {
                 )
             )
         )
-        binding.folderCount.setTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(text, COUNT_ALPHA))
-        binding.folderEditButton.imageTintList = android.content.res.ColorStateList.valueOf(text)
-        binding.folderAction.setTextColor(text)
-        binding.folderTitle.visibility = if (showTitle) View.VISIBLE else View.GONE
+        footer.root.visibility = if (showTitle) View.VISIBLE else View.GONE
         if (!titleEditable) {
-            binding.folderTitle.apply {
+            footer.folderTitle.apply {
                 isFocusable = false
                 isFocusableInTouchMode = false
                 isLongClickable = false
@@ -300,9 +317,9 @@ class FolderPopup(private val context: Context) {
         if (showTitle && showCount) {
             // Kept to the folder's contents as apps leave or are added.
             fun showCount() {
-                binding.folderCount.text = com.supernova.launcher.AppFormat.number(context, adapter.itemCount)
+                footer.folderCount.text = com.supernova.launcher.AppFormat.number(context, adapter.itemCount)
             }
-            binding.folderCount.visibility = View.VISIBLE
+            footer.folderCount.visibility = View.VISIBLE
             showCount()
             adapter.registerAdapterDataObserver(
                 object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
@@ -312,14 +329,14 @@ class FolderPopup(private val context: Context) {
         }
 
         if (actionLabel != null && onAction != null && showTitle) {
-            binding.folderAction.text = actionLabel
-            binding.folderAction.visibility = View.VISIBLE
-            binding.folderAction.setOnClickListener { onAction(it) }
+            footer.folderAction.text = actionLabel
+            footer.folderAction.visibility = View.VISIBLE
+            footer.folderAction.setOnClickListener { onAction(it) }
         }
 
         if (onMenu != null && showTitle) {
-            binding.folderEditButton.visibility = View.VISIBLE
-            binding.folderEditButton.setOnClickListener { onMenu(it) }
+            footer.folderEditButton.visibility = View.VISIBLE
+            footer.folderEditButton.setOnClickListener { onMenu(it) }
         }
 
         val popup = FolderWindow(binding.root, announceClose = titleEditable, onBack = onBack).apply {
@@ -456,7 +473,7 @@ class FolderPopup(private val context: Context) {
             // Touches elsewhere still reach the window while it collapses,
             // as outside ones; they are no business of a closed card's.
             popup.setTouchInterceptor(null)
-            val newName = binding.folderTitle.text?.toString().orEmpty()
+            val newName = footer.folderTitle.text?.toString().orEmpty()
             // Blank too: the caller's onRename decides whether its name can
             // be cleared.
             if (newName != title) onRename(newName)
@@ -703,7 +720,6 @@ class FolderPopup(private val context: Context) {
         // The glass rim, about the search bar's.
         const val GLASS_EDGE_DP = 1.25f
         private const val HINT_ALPHA = 0x80
-        private const val COUNT_ALPHA = 0xB3
 
         // A member's icon box grows with the folder's icon size
         // (FolderMemberAdapter), so its cell grows with it, as the drawer's
