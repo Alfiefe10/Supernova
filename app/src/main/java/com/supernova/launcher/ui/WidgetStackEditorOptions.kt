@@ -1,6 +1,7 @@
 package com.supernova.launcher.ui
 
 import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import com.supernova.launcher.R
 import com.supernova.launcher.data.StackOptions
 import com.supernova.launcher.databinding.DialogWidgetStackEditorBinding
@@ -27,10 +28,12 @@ internal class WidgetStackEditorOptions(
 
     init {
         binding.stackOptionShowName.setOnClickListener {
+            leaveName()
             options = options.copy(showName = !options.showName)
             bind()
         }
         binding.stackOptionSmart.setOnClickListener {
+            leaveName()
             val on = !options.smartRotate
             options = options.copy(smartRotate = on)
             if (on && !callbacks.options.canSmartRotate()) callbacks.options.askSmartRotate()
@@ -81,6 +84,7 @@ internal class WidgetStackEditorOptions(
         rebinds += refresh
         refresh()
         row.root.setOnClickListener {
+            leaveName()
             val all = values()
             callbacks.options.choose(row.stackOptionValue, all.map(label), all.indexOf(current(options))) { picked ->
                 // Not getOrNull: "As in settings" is the value null.
@@ -88,6 +92,16 @@ internal class WidgetStackEditorOptions(
                 bind()
             }
         }
+    }
+
+    // An option touched while the name field has focus: the field lets go,
+    // and its keyboard with it. Kept, the focus pulled the dialog's scroll
+    // back up to the field each time a choice menu closed.
+    private fun leaveName() {
+        val name = binding.stackEditorName
+        if (!name.hasFocus()) return
+        name.clearFocus()
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(name.windowToken, 0)
     }
 
     private fun asInSettings(value: CharSequence): CharSequence =
