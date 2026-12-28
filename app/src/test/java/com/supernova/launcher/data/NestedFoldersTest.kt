@@ -65,6 +65,13 @@ class NestedFoldersTest {
     }
 
     @Test
+    fun nothingGoesIntoAFolderThatIsGone() {
+        val lone = app("z")
+        assertFalse(NestedFolders.canHold(listOf(lone), "gone", lone))
+        assertFalse(NestedFolders.canHold(listOf(folder("X")), "gone", folder("X")))
+    }
+
+    @Test
     fun aLoopInADamagedModelEnds() {
         val items = listOf(folder("A", "B"), folder("B", "A"), app("z", "A"))
         assertEquals(setOf("B", "z"), NestedFolders.contents(items, "A").map { it.id }.toSet())

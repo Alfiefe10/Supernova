@@ -458,6 +458,7 @@ class LauncherActivity :
     // The open folder card, if any. A PopupWindow outlives a home press on its
     // own, so onNewIntent has to close it like every other overlay.
     private var activeFolderPopup: android.widget.PopupWindow? = null
+    private var goingBack: kotlinx.coroutines.Job? = null
     // The open folder's members, so a badge moving redraws them too.
     private var activeFolderAdapter: FolderMemberAdapter? = null
     // A home folder's card, or the private space's, closed by the press the
@@ -3276,6 +3277,7 @@ class LauncherActivity :
             closed = true
         }
         drag.activeItemPopup = null
+        goingBack?.cancel()
         activeFolderPopup?.let {
             if (animateFolder) it.closeFolder() else it.dismissForAction(animate = false)
             closed = true
@@ -5122,7 +5124,12 @@ class LauncherActivity :
             lifecycleScope.launch {
                 withTimeoutOrNull(FOLDER_SAVE_WAIT_MS) { viewModel.state.first { it.model !== before } }
                 val remaining = viewModel.folderMembers(folder.id)
-                if (remaining.isEmpty()) popup?.dismissForAction() else folderAdapter?.submit(remaining)
+                if (remaining.isNotEmpty()) {
+                    folderAdapter?.submit(remaining)
+                } else if (popup?.isShowing == true) {
+                    popup?.dismissForAction()
+                    back?.invoke()
+                }
             }
         }
 
@@ -5201,7 +5208,7 @@ class LauncherActivity :
                 folderName = it.trim()
                 viewModel.renameFolder(folder.id, it)
             },
-            onBack = back?.let { { afterSave({ homeFolderNamed(folder.id, folderName) }, it) } },
+            onBack = back?.let { { goBack({ homeFolderNamed(folder.id, folderName) }, it) } },
             // The title row's overflow: Select apps and Sort, as the folder's
             // long-press has them. Opened by a tap, so modal at once, and the
             // card's touch interceptor closes it on a tap outside it.
@@ -5329,11 +5336,14 @@ class LauncherActivity :
         viewModel.drawerFolderGroups().none { it.id == id && it.name != name }
 
     // Once what was just changed is saved, or at once when it already is.
-    private fun afterSave(saved: () -> Boolean, then: () -> Unit) {
-        lifecycleScope.launch {
-            withTimeoutOrNull(FOLDER_SAVE_WAIT_MS) { viewModel.state.first { saved() } }
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) then()
-        }
+    private fun afterSave(saved: () -> Boolean, then: () -> Unit): kotlinx.coroutines.Job = lifecycleScope.launch {
+        withTimeoutOrNull(FOLDER_SAVE_WAIT_MS) { viewModel.state.first { saved() } }
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) then()
+    }
+
+    // Unless another folder was opened, or Home pressed, before the save.
+    private fun goBack(saved: () -> Boolean, back: () -> Unit) {
+        goingBack = afterSave(saved) { if (activeFolderPopup == null) back() }
     }
 
     private fun reopenAfterChecklist(
@@ -5493,7 +5503,7 @@ class LauncherActivity :
             animate = Animations.enabled(prefs),
             speed = Animations.factor(prefs),
             onRename = { newName -> groupName = viewModel.renameGroup(group, newName) },
-            onBack = back?.let { { afterSave({ drawerFolderNamed(group.id, groupName) }, it) } },
+            onBack = back?.let { { goBack({ drawerFolderNamed(group.id, groupName) }, it) } },
             onMenu = {
                 // The group editor rewrites the members pref; the drawer
                 // rebuilds from the emission, so close the stale popup.
@@ -5537,7 +5547,7 @@ class LauncherActivity :
     private fun moveToDrawerFolder(key: String, fromId: String, toId: String, onSaved: (DrawerGroup) -> Unit) {
         viewModel.moveToDrawerFolder(key, fromId, toId)
         fun now(id: String) = viewModel.drawerFolderGroups().firstOrNull { it.id == id }
-        afterSave({ now(toId)?.members?.contains(key) != false }) { now(fromId)?.let(onSaved) }
+        afterSave({ now(fromId)?.members?.contains(key) != true }) { now(fromId)?.let(onSaved) }
     }
 
     private fun openDrawerFolderInside(anchor: View, group: DrawerGroup?, back: () -> Unit) {

@@ -30,10 +30,12 @@ object NestedFolders {
         contents(items, folderId).filter { it.itemType != ItemType.FOLDER }
 
     // Whether `moving` may go into folder `folderId`: an app or a shortcut
-    // always, a folder when it isn't that folder and doesn't hold it.
+    // always, a folder when it isn't that folder and doesn't hold it. Nothing
+    // goes into a folder that is gone, where it would no longer be seen.
     fun canHold(items: List<LauncherItem>, folderId: String, moving: LauncherItem): Boolean = when (moving.itemType) {
-        ItemType.APP, ItemType.SHORTCUT -> true
-        ItemType.FOLDER -> moving.id != folderId && contents(items, moving.id).none { it.id == folderId }
+        ItemType.APP, ItemType.SHORTCUT -> items.any { it.id == folderId }
+        ItemType.FOLDER -> moving.id != folderId && items.any { it.id == folderId } &&
+            contents(items, moving.id).none { it.id == folderId }
         ItemType.WIDGET -> false
     }
 
