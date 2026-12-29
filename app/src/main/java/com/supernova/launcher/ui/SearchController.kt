@@ -387,6 +387,16 @@ class SearchController(
         }
     }
 
+    private val prefill = SearchPrefill(binding.root, scope) { isOpen }
+
+    fun prepareWhenIdle() = prefill.whenIdle {
+        applyStyle(ensureInflated())
+        loadRecentQueries()
+        suggestedShortcuts.reload(::refreshZeroState)
+        // The WINDOW card has no grid of apps.
+        overlaySurface?.also(::styleSurface)?.takeUnless { windowMode() }?.let { it.adapter to it.results }
+    }
+
     private fun windowMode(): Boolean =
         viewModel.state.value.prefs.searchWindowMode == SearchWindowMode.WINDOW
 

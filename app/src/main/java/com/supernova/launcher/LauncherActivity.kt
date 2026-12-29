@@ -2375,6 +2375,7 @@ class LauncherActivity :
                         runCatching { reportFullyDrawn() }
                     }
                     drawer.onState(state)
+                    if (state.apps.isNotEmpty()) search.prepareWhenIdle()
                     // Search lists what the apps, the hidden set, app edits
                     // and the drawer's groups made; a change to any of them
                     // (Hide, Edit or Rename from one of its own menus, an

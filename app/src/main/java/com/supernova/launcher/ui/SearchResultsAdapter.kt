@@ -293,6 +293,24 @@ class SearchResultsAdapter(
         notifyRowsChanged()
     }
 
+    private var spareLine: GridHolder? = null
+
+    // One tile more into a spare grid line for `list`'s pool, inflated now.
+    // True while the pool holds fewer than `lines`.
+    fun stockTile(list: RecyclerView, lines: Int): Boolean {
+        val pool = list.recycledViewPool
+        pool.setMaxRecycledViews(TYPE_GRID, lines)
+        if (pool.getRecycledViewCount(TYPE_GRID) < lines) {
+            val line = spareLine ?: (createViewHolder(list, TYPE_GRID) as GridHolder).also { spareLine = it }
+            line.addTile()
+            if (line.tileCount >= columns) {
+                spareLine = null
+                pool.putRecycledView(line)
+            }
+        }
+        return pool.getRecycledViewCount(TYPE_GRID) < lines
+    }
+
     override fun getItemCount(): Int = rows.size
 
     override fun getItemViewType(position: Int): Int = when (val row = rows[position]) {
@@ -471,6 +489,14 @@ class SearchResultsAdapter(
 
     // App tiles, the drawer's own cell, in a fixed-column grid.
     private inner class GridHolder(private val grid: SearchGridView) : RecyclerView.ViewHolder(grid) {
+        val tileCount: Int get() = grid.childCount
+
+        fun addTile() {
+            val tile = ItemDrawerAppBinding.inflate(LayoutInflater.from(grid.context), grid, false)
+            PressScale.attachIcon(tile.appIcon)
+            grid.addView(tile.root)
+        }
+
         fun bind(apps: List<SearchResult.App>, folders: List<SearchResult.Folder>, first: Boolean) {
             grid.columns = columns
             grid.iconSizePx = tileLook?.drawnIconPx ?: 0
@@ -479,12 +505,7 @@ class SearchResultsAdapter(
             // long-press with it.
             val count = folders.size + apps.size
             if (grid.childCount > count) grid.removeViews(count, grid.childCount - count)
-            val inflater = LayoutInflater.from(grid.context)
-            while (grid.childCount < count) {
-                val tile = ItemDrawerAppBinding.inflate(inflater, grid, false)
-                PressScale.attachIcon(tile.appIcon)
-                grid.addView(tile.root)
-            }
+            while (grid.childCount < count) addTile()
             folders.forEachIndexed { index, folder ->
                 val tile = ItemDrawerAppBinding.bind(grid.getChildAt(index))
                 tile.root.alpha = 1f
