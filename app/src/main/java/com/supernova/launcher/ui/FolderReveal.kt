@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.graphics.Outline
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -37,6 +38,10 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
 
     // The card moves on its own until it is open.
     val isRunning: Boolean get() = running != null
+
+    // From the icon until the card is at rest, and a press made meanwhile.
+    private var opening = false
+    private var aiming = false
 
     // After each frame's move, in the same frame: the folder's blur follows
     // the card with it.
@@ -80,6 +85,7 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
     fun prepare() {
         card.outlineProvider = outline
         card.clipToOutline = true
+        opening = true
         apply(0f)
     }
 
@@ -88,6 +94,7 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
             // The card's own background shapes it again, as it resizes.
             card.outlineProvider = ViewOutlineProvider.BACKGROUND
             card.clipToOutline = false
+            opening = false
             onOpen()
         }.start()
     }
@@ -96,11 +103,30 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
     // lifted clear of the keyboard. Not started.
     fun close(durationMs: Long): Animator {
         running?.cancel()
+        opening = false
+        aiming = false
         // Only an open card is ever lifted.
         if (progress >= 1f) restY = card.translationY
         card.outlineProvider = outline
         card.clipToOutline = true
         return run(0f, durationMs, CLOSE) {}
+    }
+
+    // A press while the card opens is meant for where things end up, not for
+    // what is passing under it (#811): inside the open card's place, it is
+    // moved to the same spot of the card as it is drawn now, and so is the
+    // rest of its gesture. at: the card's parent in the window.
+    fun aim(ev: MotionEvent, at: IntArray) {
+        val restLeft = at[0] + card.left + restX
+        val restTop = at[1] + card.top + restY
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            val inside = ev.x - restLeft in 0f..card.width.toFloat() && ev.y - restTop in 0f..card.height.toFloat()
+            aiming = opening && inside
+        }
+        if (!aiming) return
+        val point = floatArrayOf(ev.x - restLeft, ev.y - restTop)
+        card.matrix.mapPoints(point)
+        ev.setLocation(point[0] + at[0] + card.left, point[1] + at[1] + card.top)
     }
 
     private fun run(to: Float, durationMs: Long, curve: TimeInterpolator, onEnd: () -> Unit): ValueAnimator =

@@ -60,6 +60,9 @@ private class FolderWindow(
 
     private var pressed = false
 
+    // Moves a touch before the content sees it.
+    var aim: ((MotionEvent) -> Unit)? = null
+
     // Back lands here with no finger down: the system takes its swipe's
     // touches back first. A press past the window's edge, as the home swipe
     // starts with, lands here too, still down, and closes the folder.
@@ -77,7 +80,7 @@ private class FolderWindow(
     @SuppressLint("ClickableViewAccessibility")
     override fun setTouchInterceptor(l: View.OnTouchListener?) = super.setTouchInterceptor { v, ev ->
         pressed = ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
-        l?.onTouch(v, ev) ?: false
+        (l?.onTouch(v, ev) ?: false).also { taken -> if (!taken) aim?.invoke(ev) }
     }
 
     fun close() {
@@ -494,6 +497,8 @@ class FolderPopup(private val context: Context) {
             }
             val opening = FolderReveal(binding.folderCard, anchor, cornerPx)
             opening.onFrame = ::coverBlur
+            val rootAt = IntArray(2).also(binding.root::getLocationInWindow)
+            popup.aim = { opening.aim(it, rootAt) }
             reveal = opening
             opening.prepare()
             // With its first frame, as the menus do: a new window takes a few
