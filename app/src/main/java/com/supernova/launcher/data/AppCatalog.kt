@@ -837,6 +837,12 @@ class AppCatalog(
     fun isUninstalled(packageName: String, userSerial: Long): Boolean =
         userForSerial(userSerial)?.let { InstalledApps.isGone(launcherApps, userManager, packageName, it) } == true
 
+    // Whether a backup's item for the app is kept: the app is here, or it may
+    // come back (archived, disabled), as the home screen keeps it. One from a
+    // profile this phone doesn't have never will.
+    fun isRestorable(packageName: String, userSerial: Long): Boolean =
+        userForSerial(userSerial) != null && !isUninstalled(packageName, userSerial)
+
     // The private space and work profiles (ProfileState).
     fun privateSpaceUser(): UserHandle? = profiles.privateSpaceUser()
 

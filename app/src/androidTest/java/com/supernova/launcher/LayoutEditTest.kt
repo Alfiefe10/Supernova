@@ -595,7 +595,7 @@ class LayoutEditTest {
         val hostIds = SupernovaWidgetHost(context.applicationContext, SupernovaWidgetHost.HOST_ID).appWidgetIds.toSet()
         val result = graph.repository.importBackup(
             backup,
-            isInstalled = { pkg, serial -> graph.catalog.isInstalled(pkg, serial) },
+            isRestorable = { pkg, serial -> graph.catalog.isRestorable(pkg, serial) },
             widgetBound = { id, provider ->
                 id in hostIds && provider != null &&
                     manager.getAppWidgetInfo(id)?.provider?.flattenToString() == provider

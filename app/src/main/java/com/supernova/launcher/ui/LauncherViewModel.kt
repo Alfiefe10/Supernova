@@ -1866,7 +1866,7 @@ class LauncherViewModel(
     private suspend fun importPickedNow(picked: PickedBackup, preview: Boolean): LauncherRepository.ImportResult =
         when (picked) {
             is PickedBackup.Own -> repository.importBackup(
-                picked.json, ::isInstalled, widgetBoundCheck(), preview = preview
+                picked.json, catalog::isRestorable, widgetBoundCheck(), preview = preview
             )
             is PickedBackup.Other -> repository.importLayout(
                 onThisPhone(picked.layout),

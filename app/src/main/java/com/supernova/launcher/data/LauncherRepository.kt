@@ -1049,7 +1049,7 @@ class LauncherRepository(private val context: Context) {
 
     suspend fun importBackup(
         raw: String,
-        isInstalled: (packageName: String, userSerial: Long) -> Boolean,
+        isRestorable: (packageName: String, userSerial: Long) -> Boolean,
         // Whether this id is still bound here, to this provider: a backup of
         // this same install, with its widget still up.
         widgetBound: (appWidgetId: Int, provider: String?) -> Boolean,
@@ -1066,7 +1066,7 @@ class LauncherRepository(private val context: Context) {
             context.getString(R.string.settings_launcher_label)
         )
         val migrated = withRetiredFolderSort(raw, payload.copy(model = named))
-        return restore(migrated, isInstalled, widgetBound, snapshotFirst, preview)
+        return restore(migrated, isRestorable, widgetBound, snapshotFirst, preview)
     }
 
     // A backup from before the folder A-Z setting was retired, taken with it
@@ -1108,7 +1108,7 @@ class LauncherRepository(private val context: Context) {
 
     private suspend fun restore(
         payload: BackupPayload,
-        isInstalled: (packageName: String, userSerial: Long) -> Boolean,
+        isRestorable: (packageName: String, userSerial: Long) -> Boolean,
         widgetBound: (appWidgetId: Int, provider: String?) -> Boolean,
         snapshotFirst: Boolean = true,
         preview: Boolean = false
@@ -1118,7 +1118,7 @@ class LauncherRepository(private val context: Context) {
         // Apps that vanished since the backup would render as dead icons.
         val missing = migrated.items.filter { item ->
             (item.itemType == ItemType.APP || item.itemType == ItemType.SHORTCUT) &&
-                item.packageName?.let { !isInstalled(it, item.userSerial) } ?: false
+                item.packageName?.let { !isRestorable(it, item.userSerial) } ?: false
         }.map { it.id }.toSet()
 
         val kept = migrated.items.filterNot { it.id in missing }
