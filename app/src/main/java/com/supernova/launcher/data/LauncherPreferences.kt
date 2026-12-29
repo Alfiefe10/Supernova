@@ -327,6 +327,11 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    // Null until the first listing.
+    suspend fun newestInstallSeen(): Long? = context.supernovaStore.data.first()[StoreKeys.newestInstallSeen]
+
+    suspend fun setNewestInstallSeen(time: Long) = put(StoreKeys.newestInstallSeen, time)
+
     suspend fun homePromptShown(): Boolean {
         return context.supernovaStore.data.first()[StoreKeys.homePromptShown] ?: false
     }

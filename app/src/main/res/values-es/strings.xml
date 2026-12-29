@@ -705,6 +705,8 @@
     <string name="show_scrims_summary">Un sombreado suave detrás de la barra de estado y del dock</string>
     <string name="wallpaper_zoom">Efecto de zoom del fondo de pantalla</string>
     <string name="auto_add_apps">Añadir las apps nuevas a la pantalla de inicio</string>
+    <string name="new_apps_folder">Meter las apps nuevas en una carpeta</string>
+    <string name="new_apps_folder_gone">La carpeta elegida ya no existe</string>
     <string name="label_font">Fuente de las etiquetas</string>
     <string name="label_single_line">Etiquetas en una sola línea</string>
     <string name="label_even_rows">Espacio uniforme entre filas</string>

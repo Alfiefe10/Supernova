@@ -90,6 +90,7 @@ class BackupRoundTripTest {
         showScrims = true,
         wallpaperZoom = false,
         autoAddApps = false,
+        newAppsFolder = "folder",
         labelFont = LabelFont.SERIF,
         labelConfig = """{"dock":{"size":10},"folder":{"shadow":true}}""",
         labelSingleLine = false,

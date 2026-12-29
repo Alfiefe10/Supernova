@@ -41,6 +41,7 @@ import com.supernova.launcher.data.LauncherItem
 import com.supernova.launcher.data.LauncherPreferences
 import com.supernova.launcher.data.LauncherPrefs
 import com.supernova.launcher.data.LauncherRepository
+import com.supernova.launcher.data.NewInstalls
 import com.supernova.launcher.data.PausedApps
 import com.supernova.launcher.data.Pref
 import com.supernova.launcher.data.PrefWrite
@@ -98,6 +99,9 @@ class LauncherViewModel(
     private val privateSpaceFlow = MutableStateFlow<PrivateSpace?>(null)
     private val pausedAppsFlow = MutableStateFlow(PausedApps())
     private val currentPageFlow = MutableStateFlow(0)
+    // Apps of the own profile uninstalled in this run and not back yet: one
+    // of them installed again is new, though the last listing has it.
+    private val uninstalled: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     // Above init: the startup scan reads it from a background thread that can
     // get there before the constructor reaches a later line.
     private val appListCache by lazy { com.supernova.launcher.data.AppListCache(getApplication()) }
@@ -384,11 +388,12 @@ class LauncherViewModel(
             SearchMarks.forget()
             when (change) {
                 is AppChange.Removed -> {
+                    if (change.userSerial == catalog.ownSerial) uninstalled += change.packageName
                     viewModelScope.launch(Dispatchers.Default) { catalog.invalidatePackages(listOf(change.packageName)) }
                     viewModelScope.launch { repository.removeItemsForPackage(change.packageName, change.userSerial) }
                 }
                 is AppChange.Added -> {
-                    maybeAutoAddToHome(change.packageName, change.userSerial)
+                    maybeAutoAdd(change.packageName, change.userSerial)
                     // New installs slot into their smart folder while enabled.
                     if (state.value.prefs.smartFolders) {
                         viewModelScope.launch { regenerateSmartFolders() }
@@ -504,6 +509,7 @@ class LauncherViewModel(
         // icon. The first-frame icons are cache hits here.
         val apps = catalog.listLaunchableApps()
         repository.followApps(appsFlow.value, apps, ::mainActivityOf)
+        addMissedInstalls(appsFlow.value, apps)
         privateSpaceFlow.value = catalog.privateSpace()
         pausedAppsFlow.value = catalog.pausedApps()
         appsFlow.value = apps
@@ -532,15 +538,35 @@ class LauncherViewModel(
     }
 
     // Auto-add: an app newly installed in the launcher's own profile lands
-    // on the first page with a free cell, or a new last page, when the pref
-    // is on.
-    private fun maybeAutoAddToHome(packageName: String, userSerial: Long) {
+    // in the folder chosen for new apps or, without one and with the pref
+    // on, on the first page with a free cell or a new last page.
+    private fun maybeAutoAdd(packageName: String, userSerial: Long) {
         if (userSerial != catalog.ownSerial) return
         viewModelScope.launch(Dispatchers.Default) {
             val prefs = preferences.flow.first()
-            if (!prefs.autoAddApps) return@launch
+            if (!prefs.autoAddApps && prefs.newAppsFolder.isEmpty()) return@launch
             val app = catalog.mainActivityFor(packageName, userSerial) ?: return@launch
-            repository.autoAddApp(app, prefs.gridCols, prefs.gridRows)
+            val listed = appsFlow.value.ifEmpty { appListCache.load() }
+            repository.autoAddApp(app, prefs, NewInstalls.isKnown(listed, uninstalled, app))
+            uninstalled -= packageName
+        }
+    }
+
+    // Catching up on installs the launcher missed, as pruneUninstalled does
+    // on uninstalls, for the new apps' folder only: without one, a missed
+    // install isn't added to the home screen. Before the list is kept, so
+    // that a run cut short here finds them again.
+    private suspend fun addMissedInstalls(before: List<LaunchableApp>, now: List<LaunchableApp>) {
+        val seen = preferences.newestInstallSeen()
+        val folderId = preferences.flow.first().newAppsFolder
+        if (folderId.isNotEmpty()) {
+            NewInstalls.missed(before, now, uninstalled, catalog.ownSerial, seen)
+                .mapNotNull { catalog.mainActivityFor(it.packageName, it.userSerial) }
+                .forEach { repository.addMissedInstall(it, folderId) }
+        }
+        val newest = NewInstalls.newest(now, catalog.ownSerial, seen, System.currentTimeMillis())
+        if (newest != seen) {
+            com.supernova.launcher.runLogged("save the newest install") { preferences.setNewestInstallSeen(newest) }
         }
     }
 
@@ -624,6 +650,7 @@ class LauncherViewModel(
         iconsStale = false
         val apps = catalog.listLaunchableApps()
         repository.followApps(appsFlow.value, apps, ::mainActivityOf)
+        addMissedInstalls(appsFlow.value, apps)
         privateSpaceFlow.value = catalog.privateSpace()
         pausedAppsFlow.value = catalog.pausedApps()
         appsFlow.value = apps

@@ -478,6 +478,7 @@ object SettingsCatalogue {
                     get = { it.autoAddApps },
                     set = { viewModel.set(Pref.autoAddApps, it) }
                 ),
+                NewAppsFolderRow(context, viewModel, actions).row(),
                 SettingItem.Header(R.string.group_animations),
                 // The switch first, with what it turns off right under it:
                 // none of the three does anything while animations are off.

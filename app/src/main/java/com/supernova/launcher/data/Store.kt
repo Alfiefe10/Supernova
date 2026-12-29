@@ -30,6 +30,10 @@ object StoreKeys {
     // A signal, not a setting: not a backup item.
     val iconCacheCleared: Preferences.Key<Long> = longPreferencesKey("icon_cache_cleared")
 
+    // The latest install time among the apps listed so far (NewInstalls).
+    // About this phone's apps, so not a backup item either.
+    val newestInstallSeen: Preferences.Key<Long> = longPreferencesKey("newest_install_seen")
+
     // Onboarding gate: set once the wizard finishes or is skipped, or written
     // silently for pre-onboarding installs (grandfathering). Device-local
     // state like homePromptShown, not a LauncherPrefs field: it stays out of

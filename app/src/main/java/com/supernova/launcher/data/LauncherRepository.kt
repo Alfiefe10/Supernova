@@ -126,11 +126,16 @@ class LauncherRepository(private val context: Context) {
         addNewWorkspaceItem(item, cols, rows, displace, mergeFolders, mergeTargetId)
     }
 
-    // A new install on the first free cell of the first page with one,
-    // checked and placed under the lock: every open screen's view model
-    // hears the same install, and only the first to get here adds it.
-    suspend fun autoAddApp(app: LaunchableApp, cols: Int, rows: Int) {
-        mutateFitted(cols, rows) { current -> AutoAdd.place(current, app, id(), cols, rows) }
+    // A new install in its folder, or on the first free cell of the first
+    // page with one, checked and placed under the lock: every open screen's
+    // view model hears the same install, and only the first to get here adds
+    // it.
+    suspend fun autoAddApp(app: LaunchableApp, prefs: LauncherPrefs, knownApp: Boolean) {
+        mutateFitted(prefs.gridCols, prefs.gridRows) { current -> AutoAdd.added(current, app, id(), prefs, knownApp) }
+    }
+
+    suspend fun addMissedInstall(app: LaunchableApp, folderId: String) {
+        mutate { current -> AutoAdd.intoFolder(current, app, id(), folderId) }
     }
 
     suspend fun addShortcutToWorkspace(
