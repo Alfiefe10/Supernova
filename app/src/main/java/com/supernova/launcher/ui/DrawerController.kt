@@ -2643,7 +2643,7 @@ class DrawerController(
                 app.label,
                 // The round after late icons draws any still missing now,
                 // so it can't ask again (#289).
-                decorateIcon(catalog.cachedIcon(app) ?: catalog.iconFor(app).takeIf { lateRound }, app),
+                decorateIcon(catalog.cachedIcon(app) ?: if (lateRound) catalog.iconFor(app) else null, app),
                 onLongPress = { view -> onAppLongPress(view, app) },
                 actions = { appActions(app) }
             ) { view ->
