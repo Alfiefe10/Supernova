@@ -358,12 +358,33 @@ class DrawerController(
                         binding.drawerRecycler.stopNestedScroll(androidx.core.view.ViewCompat.TYPE_TOUCH)
                         behavior.state = BottomSheetBehavior.STATE_EXPANDED
                     }
-                }
+                },
+                DrawerFlickClose(context, atTop = ::listAtTop, close = ::closeByFlick)
             ).also {
                 tabSwipe = it
                 (binding.drawerPager.getChildAt(0) as? RecyclerView)?.addOnItemTouchListener(it)
             }
         )
+    }
+
+    // Pages don't scroll up or down. Pull to search has the pull from the top.
+    private fun listAtTop() = !pullToSearch &&
+        (currentStyle == DrawerStyle.PAGED_GRID || !binding.drawerRecycler.canScrollVertically(-1))
+
+    private fun closeByFlick(fromTop: Boolean): Boolean {
+        val onSheet = fromTop || behavior.state == BottomSheetBehavior.STATE_DRAGGING
+        val open = isVisible && !isPulling && !isClosing
+        if (!open || !onSheet) return false
+        // Once the list's own scroll has ended, which settles the sheet
+        // either way.
+        binding.drawerSheet.post {
+            when {
+                !isVisible || isPulling -> Unit
+                isExpanded -> hide()
+                else -> behavior.state = BottomSheetBehavior.STATE_HIDDEN
+            }
+        }
+        return true
     }
 
     // The neighbouring tab's list, beside the drawer's while a swipe moves

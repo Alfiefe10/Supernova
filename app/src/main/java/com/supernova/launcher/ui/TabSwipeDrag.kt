@@ -34,7 +34,9 @@ import kotlin.math.sign
 internal class TabSwipeDrag(
     // What moves with the finger: the list's container.
     private val list: View,
-    private val host: Host
+    private val host: Host,
+    // Called in time to close the drawer before the list ends its scroll.
+    private val flick: DrawerFlickClose? = null
 ) : RecyclerView.SimpleOnItemTouchListener() {
 
     interface Host {
@@ -99,6 +101,7 @@ internal class TabSwipeDrag(
         private set
 
     override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+        flick?.track(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.rawX
@@ -120,6 +123,7 @@ internal class TabSwipeDrag(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (e.actionMasked == MotionEvent.ACTION_UP) flick?.lift(e, tracker.downSpeed())
                 // Before the list ends its scroll, which would close the
                 // drawer. From the last move: a cancel can come without a
                 // position.
@@ -142,7 +146,9 @@ internal class TabSwipeDrag(
         tracker?.addOnScreen(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> follow(e.rawX)
-            MotionEvent.ACTION_UP -> finish(e.rawX, cancelled = false)
+            // One that left a little sideways and then went down is no tab
+            // swipe: the list goes back in place under the closing drawer.
+            MotionEvent.ACTION_UP -> finish(e.rawX, cancelled = flick?.lift(e, tracker.downSpeed()) == true)
             MotionEvent.ACTION_CANCEL -> finish(e.rawX, cancelled = true)
         }
     }
@@ -251,8 +257,14 @@ internal class TabSwipeDrag(
         const val RETURN_THRESHOLD = 0.33f
         const val FLING_THRESHOLD_DP = 500f
         const val EDGE_RESISTANCE = 0.25f
-        const val MS_PER_S = 1000
     }
+}
+
+private const val MS_PER_S = 1000
+
+private fun VelocityTracker?.downSpeed(): Float {
+    this?.computeCurrentVelocity(MS_PER_S)
+    return this?.yVelocity ?: 0f
 }
 
 // Screen coordinates throughout: the list's own move with the list, which
