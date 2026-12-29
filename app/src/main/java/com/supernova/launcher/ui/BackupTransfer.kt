@@ -65,7 +65,11 @@ class BackupTransfer(
                 runCatching {
                     val payload = viewModel().exportBackup()
                     withContext(Dispatchers.IO) {
-                        val stream = checkNotNull(app.contentResolver.openOutputStream(uri)) { "can't open the file" }
+                        // Truncated: over a longer backup, plain "w" can leave
+                        // the old one's end after the new one.
+                        val stream = checkNotNull(app.contentResolver.openOutputStream(uri, "wt")) {
+                            "can't open the file"
+                        }
                         stream.bufferedWriter().use { it.write(payload) }
                     }
                 }
