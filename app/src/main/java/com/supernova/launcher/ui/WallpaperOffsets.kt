@@ -55,22 +55,18 @@ object WallpaperOffsets {
         val onFail: () -> Unit
     )
 
-    @Volatile
-    private var pendingZoom: Zoom? = null
+    private val pendingZoom = AtomicReference<Zoom>()
 
     // The wallpaper zoom behind the drawer, on the same thread: a binder call
     // per frame of the drawer's open and close. `onFail` runs on the main
     // thread when the wallpaper service refuses it.
     fun zoom(context: Context, token: IBinder, method: java.lang.reflect.Method, value: Float, onFail: () -> Unit) {
         if (manager == null) manager = WallpaperManager.getInstance(context.applicationContext)
-        val queued = pendingZoom != null
-        pendingZoom = Zoom(token, method, value, onFail)
-        if (!queued) handler.post(::flushZoom)
+        if (pendingZoom.getAndSet(Zoom(token, method, value, onFail)) == null) handler.post(::flushZoom)
     }
 
     private fun flushZoom() {
-        val zoom = pendingZoom ?: return
-        pendingZoom = null
+        val zoom = pendingZoom.getAndSet(null) ?: return
         val wallpaper = manager ?: return
         @Suppress("TooGenericExceptionCaught")
         try {
