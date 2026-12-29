@@ -236,6 +236,8 @@ class SearchController(
     // window opens (the store is read off the main thread).
     private var recentQueries: List<String> = emptyList()
 
+    private val suggestedShortcuts = SuggestedShortcuts(scope, viewModel)
+
     // The WINDOW card's picked tab (#590).
     private val appTab = SearchAppTabs.Choice(scope, viewModel)
 
@@ -254,8 +256,12 @@ class SearchController(
             val loaded = viewModel.recentSearches()
             if (loaded == recentQueries) return@launch
             recentQueries = loaded
-            if (isOpen && overlay?.searchInput?.text.isNullOrBlank()) showZeroState()
+            refreshZeroState()
         }
+    }
+
+    private fun refreshZeroState() {
+        if (isOpen && overlay?.searchInput?.text.isNullOrBlank()) showZeroState()
     }
 
     private fun removeRecentQuery(query: String) {
@@ -299,6 +305,7 @@ class SearchController(
         onShown(!windowMode())
         showZeroState()
         loadRecentQueries()
+        suggestedShortcuts.reload(::refreshZeroState)
         // From the top, where Recent searches sit, whatever was scrolled to
         // last time.
         ui.searchResults.scrollToPosition(0)
@@ -402,7 +409,10 @@ class SearchController(
         overlaySurface?.orchestrator?.cancel()
         drawerSurface?.orchestrator?.cancel()
         overlaySurface?.let { surface ->
-            if (isOpen) onQueryChanged(surface, surface.input.text?.toString().orEmpty())
+            if (isOpen) {
+                onQueryChanged(surface, surface.input.text?.toString().orEmpty())
+                suggestedShortcuts.reload(::refreshZeroState)
+            }
         }
         drawerSurface?.let { surface ->
             val query = surface.input.text?.toString().orEmpty()
@@ -698,13 +708,6 @@ class SearchController(
         val tab = appTab.tab.takeIf { windowMode() && prefs.searchRecentApps }
         val frequent = if (prefs.searchRecentApps) viewModel.suggestedApps(tab, gridColumns()) else emptyList()
         val queries = prefs.visibleRecentQueries(recentQueries)
-        // Suggested shortcuts are app shortcuts too: "Search app shortcuts"
-        // off leaves them out (#510).
-        val shortcuts = if (prefs.searchShortcuts) {
-            SuggestedShortcuts.pills(viewModel)
-        } else {
-            emptyList()
-        }
         // Folder members live inside their folder, as in the drawer.
         // A folder inside another (#229) lives inside it too.
         val groups = if (windowMode()) {
@@ -730,7 +733,7 @@ class SearchController(
         val surface = overlaySurface ?: return
         styleSurface(surface)
         surface.adapter.submitZeroState(
-            prefs, shortcuts, frequent, allApps, folders, queries, tab
+            prefs, suggestedShortcuts.pills(), frequent, allApps, folders, queries, tab
         )
     }
 
