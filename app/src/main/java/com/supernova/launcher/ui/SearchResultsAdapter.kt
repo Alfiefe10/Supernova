@@ -3,6 +3,7 @@ package com.supernova.launcher.ui
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.SpannableString
@@ -18,6 +19,8 @@ import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.supernova.launcher.R
 import com.supernova.launcher.data.AppCatalog
+import com.supernova.launcher.data.IconThread
+import com.supernova.launcher.data.LateIcon
 import com.supernova.launcher.data.LaunchableApp
 import com.supernova.launcher.data.LauncherPrefs
 import com.supernova.launcher.data.PausedApps
@@ -46,8 +49,19 @@ class SearchResultsAdapter(
     private val pausedApps: () -> PausedApps = { PausedApps() }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    private fun iconFor(app: LaunchableApp) =
-        PausedIcon.of(appCatalog.iconFor(app), pausedApps().isPaused(app.userSerial, app.packageName))
+    // A missing icon is drawn off the main thread and lands when ready, as in
+    // the drawer: a long app list doesn't fit in the icon cache, and the
+    // window drew each one missing before it could show.
+    private fun iconFor(app: LaunchableApp): Drawable? {
+        val paused = pausedApps().isPaused(app.userSerial, app.packageName)
+        appCatalog.cachedIcon(app)?.let { return PausedIcon.of(it, paused) }
+        val late = LateIcon()
+        IconThread.render(appCatalog, app) { icon ->
+            // A copy: the cached one may be showing elsewhere at another size.
+            late.drawable = PausedIcon.of(icon?.constantState?.newDrawable()?.mutate() ?: icon, paused)
+        }
+        return late
+    }
 
     class Callbacks(
         val onApp: (View, LaunchableApp) -> Unit,
