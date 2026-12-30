@@ -163,14 +163,16 @@ class FeedFillPages(
         if (list != null) {
             val gap = list.context.dp(CardViewBinder.CARD_GAP_DP).toFloat()
             onScreen.forEach { row ->
-                val widget = widgetIn(row) as? SupernovaWidgetHostView ?: return@forEach
                 val pulled =
                     if (headerSpace > 0) (row.top.toFloat() / headerSpace).coerceIn(0f, 1f) else 0f
-                widget.cardInset = SupernovaWidgetHostView.CardInset(
-                    x = list.paddingLeft * pulled,
-                    y = gap * pulled,
-                    radius = cornerRadiusPx() * pulled
-                )
+                // A stack's widgets all, so a swipe shows each the same.
+                widgetsIn(row).forEach { widget ->
+                    widget.cardInset = SupernovaWidgetHostView.CardInset(
+                        x = list.paddingLeft * pulled,
+                        y = gap * pulled,
+                        radius = cornerRadiusPx() * pulled
+                    )
+                }
             }
         }
         setCovered(list != null && onScreen.any { it.top <= 0 && it.bottom >= list.height })
@@ -341,9 +343,26 @@ class FeedFillPages(
     }
 }
 
-// The hosted widget inside a card's row, if it has one.
+// The hosted widget inside a card's row, if it has one: the one in view,
+// for a stack.
 fun widgetIn(view: View): View? = when {
     view is android.appwidget.AppWidgetHostView -> view
+    view is WidgetStackView -> view.shownView
     view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { widgetIn(view.getChildAt(it)) }
     else -> null
+}
+
+// What a card's row holds as its widget: its stack whole, when it has one.
+fun cardWidgetIn(view: View): View? = when (view) {
+    is WidgetStackView, is android.appwidget.AppWidgetHostView -> view
+    is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { cardWidgetIn(view.getChildAt(it)) }
+    else -> null
+}
+
+// Every hosted widget inside a card's row (a stack's all).
+fun widgetsIn(view: View?): List<SupernovaWidgetHostView> = when (view) {
+    null -> emptyList()
+    is SupernovaWidgetHostView -> listOf(view)
+    is ViewGroup -> (0 until view.childCount).flatMap { widgetsIn(view.getChildAt(it)) }
+    else -> emptyList()
 }

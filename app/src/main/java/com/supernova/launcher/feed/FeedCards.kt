@@ -39,7 +39,13 @@ data class FeedCard(
     // "Fullscreen": a featured widget grows so the whole card fills the
     // feed page's visible height (CardFill). Elsewhere (search, previews)
     // it keeps widgetHeight. Absent in older stores, so off.
-    val fillPage: Boolean = false
+    val fillPage: Boolean = false,
+    // A widget card's stack (CardStacks): widgets after the card's own,
+    // which is the first; the one in view; its own name and settings.
+    // Absent in older stores, so a widget card holds one widget.
+    val stackedWidgets: List<com.supernova.launcher.data.StackedWidget> = emptyList(),
+    val stackShown: Int = 0,
+    val stackOptions: com.supernova.launcher.data.StackOptions? = null
 ) {
     // The stored widget height, kept to the stepper's range: a backup or an
     // old store may hold anything.

@@ -127,6 +127,7 @@
     <string name="notification_access_title">Allow notification access</string>
     <string name="notification_access_badges">Badges are counted from your notifications, so Super Launcher needs notification access. They are read on this phone only.</string>
     <string name="notification_access_popup">The long-press menu lists an app\'s notifications, so Super Launcher needs notification access. They are read on this phone only.</string>
+    <string name="notification_access_stack">Smart rotate brings up the widget of the app playing music or video, which it learns from your notifications, so Super Launcher needs notification access. They are read on this phone only.</string>
     <string name="notification_access_media">The media card shows what is playing from your notifications, so Super Launcher needs notification access. They are read on this phone only.</string>
     <string name="permission_in_app_info">Android won\'t ask again. Allow it here, under Permissions</string>
     <string name="notification_access_restricted">If the notification access switch is greyed out, Android is blocking it because Super Launcher was not installed from the Play Store. Open App info, tap the \u22ee menu at the top right, choose Allow restricted settings, then open the notification access screen again.</string>
@@ -725,6 +726,74 @@
     <string name="desktop_locked">Lock layout</string>
     <string name="widget_overlap">Allow placing items over widgets</string>
     <string name="widget_padding">Widget padding</string>
+    <!-- Widget stacks: several widgets in one place on the home screen, shown one at a time and swiped through. The setting says which way the swipe goes. -->
+    <string name="widget_stack_swipe">Widget stack swipe</string>
+    <string name="widget_stack_swipe_horizontal">Left and right</string>
+    <string name="widget_stack_swipe_vertical">Up and down</string>
+    <string name="widget_stack_editor_add">Add widget</string>
+    <string name="widget_stack_editor_in_view">In view</string>
+    <string name="widget_stack_editor_remove">Remove %1$s from the stack</string>
+    <string name="widget_stack_editor_done">Done</string>
+    <plurals name="widget_stack_widgets_removed">
+        <item quantity="one">%d widget removed from the stack</item>
+        <item quantity="other">%d widgets removed from the stack</item>
+    </plurals>
+    <string name="widget_stack_loop">Loop widget stacks</string>
+    <string name="widget_stack_loop_summary">After the last widget comes the first again</string>
+    <string name="widget_stack_dots">Widget stack dots</string>
+    <string name="widget_stack_dots_summary">Show how many widgets a stack holds, in the page indicator\'s style and color</string>
+    <string name="widget_stack_haptics">Vibrate on widget stack swipes</string>
+    <string name="widget_stack_haptics_summary">A tick as a stack moves to another widget</string>
+    <!-- Edit stack: the stack's own name and settings, under its widgets. -->
+    <string name="widget_stack_editor_name">Stack name</string>
+    <string name="widget_stack_editor_options">This stack</string>
+    <string name="widget_stack_option_show_name">Show name</string>
+    <string name="widget_stack_option_show_name_summary">Under the stack: its name, or the widget in view\'s</string>
+    <string name="widget_stack_option_swipe">Swipe</string>
+    <string name="widget_stack_option_loop">Loop</string>
+    <string name="widget_stack_option_dots">Dots</string>
+    <!-- A stack option left to its setting, e.g. "As in settings (Left and right)". -->
+    <string name="widget_stack_option_default">As in settings (%1$s)</string>
+    <string name="widget_stack_option_on">On</string>
+    <string name="widget_stack_option_off">Off</string>
+    <string name="widget_stack_option_rotate">Auto-rotate</string>
+    <plurals name="widget_stack_option_rotate_seconds">
+        <item quantity="one">Every %d second</item>
+        <item quantity="other">Every %d seconds</item>
+    </plurals>
+    <plurals name="widget_stack_option_rotate_minutes">
+        <item quantity="one">Every minute</item>
+        <item quantity="other">Every %d minutes</item>
+    </plurals>
+    <string name="widget_stack_option_first">Return to the first widget</string>
+    <string name="widget_stack_option_first_summary">When you leave the home screen</string>
+    <string name="widget_stack_option_smart">Smart rotate</string>
+    <string name="widget_stack_option_smart_summary">Show the widget of the app playing music or video</string>
+    <string name="widget_stack_option_smart_access">Show the widget of the app playing music or video. Needs notification access</string>
+    <!-- Edit stack, one widget's row. -->
+    <string name="widget_stack_editor_settings">Settings for %1$s</string>
+    <string name="widget_stack_editor_setup">Set up %1$s</string>
+    <string name="widget_stack_editor_needs_setup">Needs setting up</string>
+    <!-- A widget too big for its stack, e.g. "Needs at least 3 × 2 cells". -->
+    <string name="widget_stack_editor_too_small">Needs at least %1$d × %2$d cells</string>
+    <string name="widget_stack_editor_drag_out">Drag a widget out of the list to place it on the home screen</string>
+    <!-- Long-press menu of a home screen widget or widget stack. -->
+    <string name="widget_stack_add">Add widget to stack</string>
+    <string name="widget_stack_remove">Remove from stack</string>
+    <string name="widget_stack_split">Move out of stack</string>
+    <string name="widget_stack_edit">Edit stack</string>
+    <!-- Shown over a widget while another widget is held over it: letting go makes the two a stack. Keep it short. -->
+    <string name="widget_stack_drop_hint">Drop to stack</string>
+    <string name="widget_stack_created">Widget stack created</string>
+    <string name="widget_stack_joined">Added to the widget stack</string>
+    <string name="widget_stack_widget_removed">Removed from stack</string>
+    <!-- Said by screen readers on a widget stack with no name of its own. -->
+    <string name="widget_stack_name">Widget stack</string>
+    <!-- Said by screen readers on a widget stack, and again each time another widget comes into view: e.g. "Widget 2 of 4, Weather". -->
+    <string name="widget_stack_state">Widget %1$d of %2$d, %3$s</string>
+    <!-- Screen reader actions on a widget stack. -->
+    <string name="widget_stack_next">Next widget</string>
+    <string name="widget_stack_previous">Previous widget</string>
     <string name="desktop_locked_toast">Layout is locked</string>
     <!-- The button on the "Layout is locked" message, and what it says once pressed. -->
     <string name="desktop_unlock">Unlock</string>

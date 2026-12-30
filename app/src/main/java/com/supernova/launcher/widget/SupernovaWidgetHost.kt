@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.widget.RemoteViews
 import com.supernova.launcher.ui.PendingStarts
 import android.widget.TextView
 import java.util.Collections
@@ -31,11 +32,18 @@ class SupernovaWidgetHost(context: Context, hostId: Int) : AppWidgetHost(context
         // host addressed by this same id.
         const val HOST_ID = 0xBEE
     }
+    // Set around a createView for a widget a stack has out of view: the new
+    // view holds even its first update, which createView itself delivers,
+    // so nothing of it is inflated before it is first needed.
+    var createHeld = false
+
     override fun onCreateView(
         context: Context,
         appWidgetId: Int,
         appWidget: AppWidgetProviderInfo?
-    ): AppWidgetHostView = SupernovaWidgetHostView(WidgetClickContext(context))
+    ): AppWidgetHostView = SupernovaWidgetHostView(WidgetClickContext(context)).also {
+        if (createHeld) it.updates.startHeld()
+    }
 }
 
 // The context every hosted widget's content sees. A widget click - a plain
@@ -78,6 +86,9 @@ private class WidgetClickContext(base: Context) : ContextWrapper(base) {
 //    (the children receive a cancel), mirroring Launcher3's helper.
 // 3. Reporting when the hosted content is driving the gesture, so the home
 //    swipe gestures can stay off a widget the user is scrolling.
+// 5. Holding updates for a widget out of view (see holdUpdates).
+// 6. Telling the system when the widget is really seen (visibility tracking,
+//    Android 16 QPR2), a page out of view included (see onScreen).
 class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     init {
@@ -133,7 +144,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         set(value) {
             if (field == value) return
             field = value
-            applyCornerClip()
+            cornerClip.apply()
         }
 
     // A "Fullscreen" card's widget is the whole screen, which has no
@@ -142,7 +153,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var squareCorners: Boolean = false
         set(value) {
             field = value
-            applyCornerClip()
+            cornerClip.apply()
         }
 
     // How far inside its own bounds a fullscreen widget is drawn, and how
@@ -162,7 +173,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
             // The inset carries its own radius while it lasts; the card's
             // own (WidgetController's, from the user's setting) is left
             // alone, so a card that stops being fullscreen keeps it.
-            if (was.inUse != value.inUse) applyCornerClip() else invalidateOutline()
+            if (was.inUse != value.inUse) cornerClip.apply() else invalidateOutline()
         }
 
     private val outline = object : ViewOutlineProvider() {
@@ -195,27 +206,61 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         super.setClipToOutline(clip)
     }
 
+    // A widget stack's widget out of view (WidgetStackView) takes no update
+    // - no inflation, no apply, no layout - and keeps only the newest, which
+    // lands when it is let go, before it is seen (UpdateHold).
+    var holdUpdates: Boolean
+        get() = updates.holding
+        set(value) = updates.hold(value)
+
+    // The hold itself, for a stack that creates its widgets held or lets one
+    // long out of view drop what it drew (UpdateHold.release).
+    internal val updates = UpdateHold<RemoteViews?>(blank = null) { super.updateAppWidget(it) }
+
+    override fun updateAppWidget(remoteViews: RemoteViews?) = updates.offer(remoteViews)
+
+    // Whether the widget's page is the one in view: a page beside it is laid
+    // out and visible to the view system, but not to the user. With the
+    // view's own visibility (its stack, the home screen's window), what the
+    // system's visibility tracking hears.
+    var onScreen: Boolean
+        get() = visibility.onScreen
+        set(value) = visibility.onScreen(value)
+
+    private val visibility = VisibilityTracking(this)
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visibility.aggregated(isVisible)
+    }
+
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
         super.setAppWidget(appWidgetId, info)
         // setAppWidget is where the framework applies its default padding.
         setPadding(0, 0, 0, 0)
-        applyCornerClip()
+        cornerClip.apply()
     }
 
     // The launcher owns the shape: a radius it was given, or the square
     // of a full-page widget. Otherwise the framework keeps its own.
     private val pinned: Boolean get() = cornerRadiusPx > 0f || squareCorners || cardInset.inUse
 
-    private fun applyCornerClip() {
-        if (pinned) {
-            super.setOutlineProvider(outline)
-            super.setClipToOutline(true)
-            invalidateOutline()
-        } else {
-            super.setOutlineProvider(ViewOutlineProvider.BACKGROUND)
-            super.setClipToOutline(false)
+    // Installs the launcher's own outline or gives the framework its own back.
+    private val cornerClip = object {
+        fun apply() {
+            if (pinned) {
+                superOutline(outline)
+                superClip(true)
+                invalidateOutline()
+            } else {
+                superOutline(ViewOutlineProvider.BACKGROUND)
+                superClip(false)
+            }
         }
     }
+
+    private val superOutline: (ViewOutlineProvider) -> Unit = { super.setOutlineProvider(it) }
+    private val superClip: (Boolean) -> Unit = { super.setClipToOutline(it) }
 
     private var longPressFired = false
     private var downX = 0f
@@ -231,7 +276,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 longPressFired = false
-                contentOwnsTouch = hasScrollableContent()
+                contentOwnsTouch = hasScrollableContent
                 downX = ev.x
                 downY = ev.y
                 postDelayed(longPressCheck, ViewConfiguration.getLongPressTimeout().toLong())
@@ -282,7 +327,7 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     // Scrollable content announces itself up front, before the finger has
     // moved far enough for anything to claim the stream.
-    fun hasScrollableContent(): Boolean = scrollsVertically(this)
+    val hasScrollableContent: Boolean get() = scrollsVertically(this)
 
     // The workspace pager calls this on children when it takes over the
     // gesture for a page swipe.
@@ -290,6 +335,113 @@ class SupernovaWidgetHostView(context: Context) : AppWidgetHostView(context) {
         super.cancelLongPress()
         removeCallbacks(longPressCheck)
         longPressFired = false
+    }
+}
+
+// What SupernovaWidgetHostView.holdUpdates does with a widget's updates,
+// pure for tests. Held, an update is kept, not applied, the newest replacing
+// the one before: the service sends a widget's whole layout every time (a
+// partial update arrives merged into the last), so the newest is all there
+// is to keep. Let go, the kept one is applied. A widget with nothing shown
+// yet takes its first update whatever the hold, unless it was started held
+// (a stack's widget not yet needed): then nothing lands until it is let go.
+// Released, a held widget drops what it drew (`blank` is applied, the
+// framework's own empty look) and keeps the last update to apply again.
+internal class UpdateHold<T>(private val blank: T, private val apply: (T) -> Unit) {
+    var holding = false
+        private set
+    private var hasContent = false
+    // Holds with no content too: started held, or released.
+    private var holdEmpty = false
+    private var kept = false
+    private var update: T? = null
+    private var last: T? = null
+
+    // Whether it has drawn something, which a release would drop.
+    val drawn: Boolean get() = hasContent
+
+    fun offer(next: T) {
+        if (holding && (hasContent || holdEmpty)) {
+            update = next
+            kept = true
+            return
+        }
+        applyNow(next)
+    }
+
+    fun hold(on: Boolean) {
+        if (holding == on) return
+        holding = on
+        if (!on) {
+            holdEmpty = false
+            @Suppress("UNCHECKED_CAST")
+            if (kept) applyNow(update as T)
+        }
+    }
+
+    fun startHeld() {
+        holding = true
+        holdEmpty = true
+    }
+
+    // Drops what a held widget drew; false when it isn't held or drew
+    // nothing. The last update applied is kept, unless a newer one is.
+    fun release(): Boolean {
+        if (!holding || !hasContent) return false
+        if (!kept) {
+            update = last
+            kept = true
+        }
+        hasContent = false
+        holdEmpty = true
+        last = null
+        apply(blank)
+        return true
+    }
+
+    private fun applyNow(next: T) {
+        kept = false
+        update = null
+        hasContent = true
+        last = next
+        apply(next)
+    }
+}
+
+// Android 16 QPR2's widget visibility tracking, which tells the widget's app
+// how long it was seen: started while the view is visible to the view system
+// (onVisibilityAggregated: not hidden in a stack, its window shown) and its
+// page is the one in view; stopped when either goes. Nothing before 36.1.
+private class VisibilityTracking(private val view: AppWidgetHostView) {
+    var onScreen = true
+        private set
+    private var visible = false
+    private var tracking = false
+
+    fun onScreen(value: Boolean) {
+        onScreen = value
+        sync()
+    }
+
+    fun aggregated(isVisible: Boolean) {
+        visible = isVisible
+        sync()
+    }
+
+    @android.annotation.SuppressLint("NewApi")
+    private fun sync() {
+        if (!supported) return
+        val seen = visible && onScreen
+        // The framework may start it on its own for a visible view: one on
+        // a page out of view is stopped again whatever was thought.
+        if (seen == tracking && seen) return
+        tracking = seen
+        runCatching { if (seen) view.startVisibilityTracking() else view.stopVisibilityTracking() }
+    }
+
+    private companion object {
+        val supported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA &&
+            android.os.Build.VERSION.SDK_INT_FULL >= android.os.Build.VERSION_CODES_FULL.BAKLAVA_1
     }
 }
 

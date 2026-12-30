@@ -30,6 +30,7 @@ class FeedRecyclerView @JvmOverloads constructor(
 
     private var downY = 0f
     private var directionKnown = false
+    private var heldStack: WidgetStackView? = null
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -37,8 +38,11 @@ class FeedRecyclerView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 downY = ev.rawY
                 directionKnown = false
+                // A card's stack swiped up and down holds the list too,
+                // until a swipe goes where it has no widget (onDragStarts).
+                heldStack = stackAt(this, ev.rawX, ev.rawY)?.takeIf { !it.horizontal && it.count > 1 }
                 widgetHolds = scrollState != SCROLL_STATE_SETTLING &&
-                    scrollingWidgetAt(this, ev.rawX, ev.rawY, false, EITHER_WAY)
+                    (heldStack != null || scrollingWidgetAt(this, ev.rawX, ev.rawY, false, EITHER_WAY))
             }
             // A full-page widget covers the screen, so the page would have
             // nowhere left to be dragged by: once such a widget's own
@@ -67,7 +71,12 @@ class FeedRecyclerView @JvmOverloads constructor(
         if (abs(travel) <= ViewConfiguration.get(context).scaledTouchSlop) return
         directionKnown = true
         val row = findChildViewUnder(ev.x, ev.y)?.takeIf { fullPageRow?.invoke(it) == true }
-        if (row != null) {
+        val stack = heldStack
+        if (stack != null) {
+            // A finger going up brings the next widget.
+            val direction = (if (travel < 0) 1 else -1) * stack.forward
+            widgetHolds = stackNeighbour(stack.shown, stack.count, stack.loop, direction) >= 0
+        } else if (row != null) {
             val up = travel < 0
             widgetHolds = !(up && row.top > 0) &&
                 scrollingWidgetAt(this, ev.rawX, ev.rawY, false, if (up) 1 else -1)
@@ -84,6 +93,14 @@ class FeedRecyclerView @JvmOverloads constructor(
 // card is being dragged, whose edge scroll needs the list).
 class FeedLayoutManager(context: Context, private val held: () -> Boolean) : LinearLayoutManager(context) {
     override fun canScrollVertically(): Boolean = !held() && super.canScrollVertically()
+}
+
+// The widget stack under the screen point (x, y), if any.
+private fun stackAt(view: View, x: Float, y: Float): WidgetStackView? = when {
+    view.visibility != View.VISIBLE || !contains(view, x, y) -> null
+    view is WidgetStackView -> view
+    view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { stackAt(view.getChildAt(it), x, y) }
+    else -> null
 }
 
 // Whether a view under the screen point (x, y), inside a hosted widget,

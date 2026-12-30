@@ -103,6 +103,12 @@ class FeedController(
     private val context get() = binding.root.context
 
     var onOpenStateChanged: ((Boolean) -> Unit)? = null
+
+    // Whether a leftward swipe starting there is a card stack's.
+    var stackTakesLeftwardSwipe: (Float, Float) -> Boolean = { _, _ -> false }
+
+    // The list came to rest: its widgets in sight may have changed.
+    var onWidgetsMoved: (() -> Unit)? = null
     var isOpen = false
         private set(value) {
             if (field == value) return
@@ -287,7 +293,8 @@ class FeedController(
                 val prefs = viewModel.state.value.prefs
                 if (!prefs.feedEnabled) return TouchResult.PASS
                 if (isOpen) {
-                    closeTracking = true
+                    // A card's stack swiped across keeps the swipe.
+                    closeTracking = !stackTakesLeftwardSwipe(ev.rawX, ev.rawY)
                 } else {
                     edgeTracking = prefs.feedEdgeSwipe && ev.x <= context.dp(EDGE_GUTTER_DP)
                     pullTracking = !edgeTracking && canPullFromWorkspace(ev.x, ev.y)
@@ -646,6 +653,12 @@ class FeedController(
 
         pane.feedRecycler.adapter = adapter
         pane.feedRecycler.itemAnimator = null
+        // Which widgets are in sight is asked again once the list rests.
+        pane.feedRecycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: androidx.recyclerview.widget.RecyclerView, newState: Int) {
+                if (newState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) onWidgetsMoved?.invoke()
+            }
+        })
         fillPages = FeedFillPages(
             adapter,
             cardBinder,
@@ -814,7 +827,8 @@ class FeedController(
     fun startResize(card: FeedCard, row: View) {
         val pane = ui ?: return
         endResize()
-        val hosted = widgetIn(row) ?: return
+        // A stack resizes whole.
+        val hosted = cardWidgetIn(row) ?: return
         val range = FeedWidgetResize.heightRange(context)
         val frame = FeedWidgetResize(
             context,

@@ -31,6 +31,11 @@ import com.supernova.launcher.data.LauncherModel
 import com.supernova.launcher.feed.FeaturedType
 import com.supernova.launcher.data.LauncherPrefs
 import com.supernova.launcher.data.LauncherRepository
+import com.supernova.launcher.data.CardStacks
+import com.supernova.launcher.feed.FeedCard
+import com.supernova.launcher.data.StackOptions
+import com.supernova.launcher.data.StackedWidget
+import com.supernova.launcher.data.WidgetStacks
 import com.supernova.launcher.data.WorkspaceGeometry
 import com.supernova.launcher.databinding.ActivityLauncherBinding
 import com.supernova.launcher.runLogged
@@ -88,9 +93,66 @@ class WidgetController(
         // widget fills in on bind anyway, so it is let slide, as Launcher3
         // does.
         runLogged("start widget host") { appWidgetHost.startListening() }
+        stackRotation.start()
+        handler.postDelayed(trimStacksLater, STACK_TRIM_EVERY_MS)
     }
 
-    fun stopListening() = appWidgetHost.stopListening()
+    fun stopListening() {
+        appWidgetHost.stopListening()
+        stackRotation.stop()
+        handler.removeCallbacks(trimStacksLater)
+        returnToFirst()
+        // Out of sight now: a stack's widgets long unseen drop what they drew.
+        trimStacks(STACK_IDLE_MS)
+    }
+
+    // Done as the home screen goes out of sight, so the first widget is
+    // already up on the way back.
+    private fun returnToFirst() {
+        val model = viewModel.state.value.model
+        val returning = model.items.filter { it.stackOptions?.returnToFirst == true }.map { it.id } +
+            model.feedCards.filter { it.stackOptions?.returnToFirst == true }.map { it.id }
+        returning.forEach { stackViews[it]?.show(0) }
+    }
+
+    // Auto-rotate and smart rotate, for the stacks that have them.
+    private val stackRotation = WidgetStackRotation(
+        activity.applicationContext,
+        stacks = { stackViews },
+        options = { id -> viewModel.state.value.model.items.firstOrNull { it.id == id }?.stackOptions },
+        apps = { id ->
+            viewModel.state.value.model.items.firstOrNull { it.id == id }?.let(WidgetStacks::members).orEmpty()
+                .map { member -> member.widgetProvider?.let(ComponentName::unflattenFromString)?.packageName }
+        }
+    )
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val trimStacksLater = object : Runnable {
+        override fun run() {
+            trimStacks(STACK_IDLE_MS)
+            handler.postDelayed(this, STACK_TRIM_EVERY_MS)
+        }
+    }
+
+    // The widgets of every stack unseen for `afterMs` (and not beside the
+    // one in view) drop what they drew; they draw again from their last
+    // update when next needed. 0 lets go of every one it can (memory is
+    // short).
+    fun trimStacks(afterMs: Long) {
+        val now = android.os.SystemClock.uptimeMillis()
+        stackViews.values.forEach { releaseUnseen(it, now, afterMs) }
+    }
+
+    // The pages came to rest, or were bound: which widgets are on the page
+    // in view, for the system's visibility tracking (Android 16 QPR2), and
+    // whose turn it is to rotate.
+    fun onPagesSettled() {
+        val seen = Rect()
+        (widgetHostViews.values + cardWidgetViews.values).forEach { view ->
+            (view as? SupernovaWidgetHostView)?.onScreen = view.isShown && view.getGlobalVisibleRect(seen)
+        }
+        stackRotation.refresh()
+    }
 
     // A configuration change relays every widget its size again.
     fun clearReportedSizes() = lastReportedSizes.clear()
@@ -111,25 +173,50 @@ class WidgetController(
     // The removal is final (no Undo, or the Undo bar went): the host id goes,
     // and so do its cached view and size. One left behind by a recreate or a
     // process death in between is reclaimed by the start-up sweep.
+    // A widget stack's widgets all go with it.
     fun releaseWidget(item: LauncherItem) {
-        val id = item.appWidgetId ?: return
+        stackViews.remove(item.id)
+        stackFallbacks.keys.removeAll { it.startsWith("${item.id}/") }
+        WidgetStacks.widgetIds(item).forEach(::releaseWidgetId)
+    }
+
+    // One widget's host id, cached view and size; a widget taken out of a
+    // stack goes this way once its Undo is gone.
+    fun releaseWidgetId(id: Int) {
         appWidgetHost.deleteAppWidgetId(id)
         lastReportedSizes.remove(id)
         widgetHostViews.remove(id)
+        cardWidgetViews.remove(id)
     }
 
     // One host view per card widget, reused on every bind. The feed rebinds
     // its cards as it opens and on every media, calendar or contacts change,
     // and a fresh view each time blanked and reloaded the widget, scrolling
     // a list widget back to its top on every track change.
-    fun cardWidgetView(appWidgetId: Int): View? {
+    // A card holding a stack (CardStacks) gets a WidgetStackView of these.
+    fun cardWidgetView(card: FeedCard): View? {
+        val model = viewModel.state.value.model
+        // Stacks of cards since removed.
+        stackViews.keys.retainAll { id -> model.items.any { it.id == id } || model.feedCards.any { it.id == id } }
+        if (CardStacks.isStack(card)) return buildCardStack(card)
+        stackViews.remove(card.id)
+        // A stack down to one widget, which may have been an unseen one.
+        return card.appWidgetId?.let { cardHostView(it) }?.also { view ->
+            view.visibility = View.VISIBLE
+            view.translationX = 0f
+            view.translationY = 0f
+            (view as? SupernovaWidgetHostView)?.holdUpdates = false
+        }
+    }
+
+    private fun cardHostView(appWidgetId: Int, held: Boolean = false): View? {
         val info = appWidgetManager.getAppWidgetInfo(appWidgetId)
         return if (info == null) {
             cardWidgetViews.remove(appWidgetId)
             null
         } else {
             cardWidgetViews[appWidgetId]
-                ?: createWidgetHostView(appWidgetId, info)?.also { hostView ->
+                ?: createHeldIf(held) { createWidgetHostView(appWidgetId, info) }?.also { hostView ->
                     cardWidgetViews[appWidgetId] = hostView
                     // The card sets the height (its stepper, or the whole
                     // feed page): the provider is told each new size, so it
@@ -141,13 +228,8 @@ class WidgetController(
         }
     }
 
-    private fun reportHostSize(widgetId: Int, hostView: AppWidgetHostView) {
-        if (hostView.width <= 0 || hostView.height <= 0) return
-        val size = SizeF(hostView.width.toFloat(), hostView.height.toFloat())
-        if (lastReportedSizes[widgetId] == size) return
-        lastReportedSizes[widgetId] = size
-        WidgetSizing.reportSize(hostView, hostView.width, hostView.height, activity.resources.displayMetrics.density)
-    }
+    private fun reportHostSize(widgetId: Int, hostView: AppWidgetHostView) =
+        reportSize(widgetId, hostView, hostView.width, hostView.height)
 
     // A pending widget is bound for one of these destinations: a workspace
     // cell, a custom feed card, the search bar, or a restored widget's own item.
@@ -166,6 +248,10 @@ class WidgetController(
         data class Restored(val itemId: String) : Target
         // Replace: the widget stands in for the desktop search bar.
         data object SearchBar : Target
+        // Added to the widget stack (or the plain widget) with this item id.
+        data class Stack(val itemId: String) : Target
+        // A stack's widget restored without a live id, on its placeholder's tap.
+        data class RestoredInStack(val itemId: String, val memberId: String) : Target
     }
 
     // Kept in the view model: a dark-mode, font-size or language change
@@ -186,6 +272,19 @@ class WidgetController(
     // AppWidgetHostView leaves it blank until the provider redelivers its
     // RemoteViews, which flashed the whole screen after every drop.
     private val widgetHostViews = mutableMapOf<Int, AppWidgetHostView>()
+
+    // Each widget stack's view, by item id, reused across page rebinds as the
+    // host views are: it keeps the widget a swipe brought into view.
+    private val stackViews = mutableMapOf<String, WidgetStackView>()
+    // A stack's placeholders (widgets waiting for a bind), by stack and
+    // widget, reused as its host views are: a new one on each rebind made the
+    // stack's widgets look changed, which stopped a swipe under way.
+    private val stackFallbacks = mutableMapOf<String, StackFallback>()
+    // Stacks just made, which peek at their next widget once built.
+    private val peekStacks = mutableSetOf<String>()
+    // The stack under the finger at the down, and whether it has the stream.
+    private var touchedStack: WidgetStackView? = null
+    private var stackOwnsStream = false
 
     // Touch stream currently owned by a widget's own scrolling content, plus
     // the widget the finger went down on while it is still undecided.
@@ -243,7 +342,11 @@ class WidgetController(
                 abortPendingWidget()
                 Toast.makeText(activity, R.string.widget_provider_missing, Toast.LENGTH_SHORT).show()
             } else {
-                (pending.target as? Target.Restored)?.let { retryRestoredBinds(it.itemId) }
+                when (val target = pending.target) {
+                    is Target.Restored -> retryRestoredBinds(target.itemId)
+                    is Target.RestoredInStack -> retryRestoredBinds(stackMemberKey(target.itemId, target.memberId))
+                    else -> Unit
+                }
                 proceedToConfigure(info)
             }
         } else {
@@ -256,9 +359,9 @@ class WidgetController(
     // widget's tap ("Always allow"), the rest without a setup screen are
     // bound now rather than each on its own tap or at the next start.
     // Without that tick each try is refused and its id dropped, as before.
-    private fun retryRestoredBinds(tappedItemId: String) {
+    private fun retryRestoredBinds(tappedKey: String) {
         rebindsTried.clear()
-        rebindsTried += tappedItemId
+        rebindsTried += tappedKey
         rebindRestoredWidgets(viewModel.state.value.model)
     }
 
@@ -383,11 +486,19 @@ class WidgetController(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchedWidget = widgetHostUnder(ev.rawX, ev.rawY)
-                scrollingWidget = touchedWidget?.takeIf { it.hasScrollableContent() }
+                scrollingWidget = touchedWidget?.takeIf { it.hasScrollableContent }
+                // A stack swiped up and down has the vertical stream from the
+                // down, as a widget's own list does; one swiped across takes
+                // it once its swipe starts, below.
+                touchedStack = stackUnder(ev.rawX, ev.rawY)
+                stackOwnsStream = touchedStack?.let { it.count > 1 && it.swipe == WidgetStackSwipe.VERTICAL } == true
             }
-            MotionEvent.ACTION_MOVE -> if (scrollingWidget == null) {
-                touchedWidget?.takeIf { it.contentOwnsTouch }?.let {
-                    scrollingWidget = it
+            MotionEvent.ACTION_MOVE -> if (scrollingWidget == null && !stackOwnsStream) {
+                val widget = touchedWidget?.takeIf { it.contentOwnsTouch }
+                val stack = touchedStack?.takeIf { it.swiping }
+                if (widget != null || stack != null) {
+                    scrollingWidget = widget
+                    stackOwnsStream = stack != null
                     // The detector already saw the down and the moves before
                     // the takeover; cancel so that half-read swipe can't fire.
                     val cancel = MotionEvent.obtain(ev)
@@ -397,13 +508,44 @@ class WidgetController(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val owned = scrollingWidget != null
+                val owned = scrollingWidget != null || stackOwnsStream
                 scrollingWidget = null
                 touchedWidget = null
+                touchedStack = null
+                stackOwnsStream = false
                 return owned
             }
         }
-        return scrollingWidget != null
+        return scrollingWidget != null || stackOwnsStream
+    }
+
+    // Whether a rightward swipe starting at (rawX, rawY) is a widget stack's
+    // (it has a widget that way: the one before, or after when mirrored), and
+    // not the feed's pull.
+    fun stackTakesRightwardSwipe(rawX: Float, rawY: Float): Boolean =
+        stackUnder(rawX, rawY)?.let {
+            it.swipe == WidgetStackSwipe.HORIZONTAL && stackNeighbour(it.shown, it.count, it.loop, -it.forward) >= 0
+        } == true
+
+    // Whether a leftward swipe starting there is a feed card stack's (it has
+    // a widget that way), and not the one closing the feed.
+    fun stackTakesLeftwardSwipe(rawX: Float, rawY: Float): Boolean =
+        stackUnder(rawX, rawY)?.let {
+            it.swipe == WidgetStackSwipe.HORIZONTAL && stackNeighbour(it.shown, it.count, it.loop, it.forward) >= 0
+        } == true
+
+    private fun stackUnder(rawX: Float, rawY: Float): WidgetStackView? {
+        val x = rawX.toInt()
+        val y = rawY.toInt()
+        return stackViews.values.firstOrNull { stack ->
+            if (!stack.isShown) return@firstOrNull false
+            stack.getLocationOnScreen(widgetHitLocation)
+            widgetHitRect.set(
+                widgetHitLocation[0], widgetHitLocation[1],
+                widgetHitLocation[0] + stack.width, widgetHitLocation[1] + stack.height
+            )
+            widgetHitRect.contains(x, y)
+        }
     }
 
     // For a second finger on a widget handling the stream (#523): the
@@ -411,11 +553,13 @@ class WidgetController(
     // when no widget had it, else whether trackWidgetScroll had been keeping
     // the stream from the gesture detector.
     fun releaseWidgetScroll(): Boolean? {
-        val owned = scrollingWidget != null || touchedWidget?.contentOwnsTouch == true
+        val owned = scrollingWidget != null || touchedWidget?.contentOwnsTouch == true || stackOwnsStream
         if (!owned) return null
-        val keptFromDetector = scrollingWidget != null
+        val keptFromDetector = scrollingWidget != null || stackOwnsStream
         scrollingWidget = null
         touchedWidget = null
+        touchedStack = null
+        stackOwnsStream = false
         return keptFromDetector
     }
 
@@ -674,6 +818,7 @@ class WidgetController(
     // of its own any more (the widget was removed or moved off the page, or
     // the canvas now holds another page).
     fun onPageBound(canvas: ViewGroup) {
+        canvas.post(::onPagesSettled)
         val frame = activeResizeFrame ?: return
         val widgetView = canvas.children.firstOrNull {
             it !is WidgetResizeFrame && it.getTag(R.id.tag_item_id) == frame.itemId
@@ -698,9 +843,29 @@ class WidgetController(
     }
 
     fun reportWidgetSize(item: LauncherItem, view: View) {
+        if (view is WidgetStackView) {
+            // Every widget in a stack has the stack's size, in view or not:
+            // its widgets' frame's, under which its name may take a line.
+            WidgetStacks.members(item).forEach { member ->
+                val id = member.appWidgetId ?: return@forEach
+                val hostView = widgetHostViews[id]?.takeIf { it.parent?.parent === view } ?: return@forEach
+                val frame = hostView.parent as View
+                val height = if (frame.height > 0) frame.height else view.height
+                reportSize(id, hostView, view.width, height)
+            }
+            return
+        }
         val widgetId = item.appWidgetId ?: return
         val hostView = view as? AppWidgetHostView ?: return
-        reportHostSize(widgetId, hostView)
+        reportSize(widgetId, hostView, view.width, view.height)
+    }
+
+    private fun reportSize(widgetId: Int, hostView: AppWidgetHostView, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val size = SizeF(width.toFloat(), height.toFloat())
+        if (lastReportedSizes[widgetId] == size) return
+        lastReportedSizes[widgetId] = size
+        WidgetSizing.reportSize(hostView, width, height, activity.resources.displayMetrics.density)
     }
 
     // The one AppWidgetHostView factory: workspace items and feed cards both
@@ -725,13 +890,17 @@ class WidgetController(
     }
 
     fun buildWidgetView(item: LauncherItem): View {
+        if (WidgetStacks.isStack(item)) return buildStackView(item)
+        // A stack down to one widget is a plain widget again, and the widget
+        // may have been one of its unseen ones.
+        stackViews.remove(item.id)
         val widgetId = item.appWidgetId ?: return fallbackWidgetView(item)
-        val hostView = widgetHostViews[widgetId]?.also(::applyWidgetCornerRadius)
-            ?: run {
-                val info = appWidgetManager.getAppWidgetInfo(widgetId) ?: return fallbackWidgetView(item)
-                createWidgetHostView(widgetId, info)?.also { widgetHostViews[widgetId] = it }
-                    ?: return fallbackWidgetView(item)
-            }
+        val hostView = hostViewFor(widgetId) ?: return fallbackWidgetView(item)
+        hostView.visibility = View.VISIBLE
+        hostView.translationX = 0f
+        hostView.translationY = 0f
+        // Its updates may have been held while it was out of view in a stack.
+        (hostView as? SupernovaWidgetHostView)?.holdUpdates = false
         // Rebound every bind: the closure must see the item's current cell
         // and spans, not the ones from when the view was first created.
         hostView.setOnLongClickListener { v ->
@@ -739,6 +908,200 @@ class WidgetController(
             true
         }
         return hostView
+    }
+
+    // A stack's widget out of view is created `held`: nothing of it is
+    // inflated before it is first needed (a swipe's neighbour, a glide).
+    private fun hostViewFor(widgetId: Int, held: Boolean = false): AppWidgetHostView? =
+        widgetHostViews[widgetId]?.also(::applyWidgetCornerRadius)
+            ?: run {
+                val info = appWidgetManager.getAppWidgetInfo(widgetId) ?: return null
+                createHeldIf(held) { createWidgetHostView(widgetId, info) }?.also { widgetHostViews[widgetId] = it }
+            }
+
+    // A stack's widget out of view is made held: it inflates nothing until
+    // it is about to be seen (UpdateHold).
+    private inline fun <T> createHeldIf(held: Boolean, create: () -> T): T {
+        appWidgetHost.createHeld = held
+        try {
+            return create()
+        } finally {
+            appWidgetHost.createHeld = false
+        }
+    }
+
+    // A widget card's stack, as a home-screen one but for its card: its
+    // long-press is the card's (CardViewBinder), and the feed's list settles
+    // who has a swipe (FeedRecyclerView).
+    private fun buildCardStack(card: FeedCard): View {
+        val item = CardStacks.asItem(card)
+        val stack = stackViews.getOrPut(card.id) { WidgetStackView(activity) }
+        val members = WidgetStacks.members(item)
+        val shownIndex = shownOnBind(item, members)
+        val seen = HashSet<Int>()
+        val fallbacks = HashSet<String>()
+        val views = members.mapIndexed { i, member ->
+            member.appWidgetId?.takeIf(seen::add)?.let { cardHostView(it, held = i != shownIndex) }
+                ?: stackFallback(item, member, onCard = true).also { fallbacks += stackMemberKey(card.id, member.id) }
+        }
+        configureStack(stack, WidgetStacks.options(item), members)
+        stack.inList = true
+        wireShown(stack, card.id, members)
+        stack.onTouched = { stackRotation.touched(card.id) }
+        stack.setMembers(views, shownIndex)
+        stack.post { stackRotation.refresh() }
+        stackFallbacks.keys.removeAll { it.startsWith("${card.id}/") && it !in fallbacks }
+        if (peekStacks.remove(card.id)) stack.postDelayed({ stack.peek() }, PEEK_DELAY_MS)
+        return stack
+    }
+
+    // A widget stack: its widgets' views in one WidgetStackView, which is what
+    // the page places, drags, frames and long-presses as the item.
+    private fun buildStackView(item: LauncherItem): View {
+        val prefs = viewModel.state.value.prefs
+        val stack = stackViews.getOrPut(item.id) { WidgetStackView(activity) }
+        val members = WidgetStacks.members(item)
+        val shownIndex = shownOnBind(item, members)
+        // An id the stack names twice (a stale one handed out again) shows
+        // once; the other waits for a bind of its own.
+        val seen = HashSet<Int>()
+        val fallbacks = HashSet<String>()
+        val views = members.mapIndexed { i, member ->
+            val hostView = member.appWidgetId?.takeIf(seen::add)?.let { hostViewFor(it, held = i != shownIndex) }
+            val view = hostView
+                ?: stackFallback(item, member).also { fallbacks += stackMemberKey(item.id, member.id) }
+            view.setOnLongClickListener {
+                host.onWidgetLongPress(stack, item)
+                true
+            }
+            view
+        }
+        configureStack(stack, WidgetStacks.options(item), members)
+        wireShown(stack, item.id, members)
+        stack.onTouched = { stackRotation.touched(item.id) }
+        stack.setMembers(views, shownIndex)
+        stack.post { stackRotation.refresh() }
+        // Placeholders of widgets since bound, or gone, go.
+        stackFallbacks.keys.removeAll { it.startsWith("${item.id}/") && it !in fallbacks }
+        if (peekStacks.remove(item.id)) stack.postDelayed({ stack.peek() }, PEEK_DELAY_MS)
+        return stack
+    }
+
+    // A widget a rotation brought into view is shown, not saved; it stays in
+    // view through a rebind (another widget's update, a page change) while
+    // the stored one stays the same. By widget id, as an edit moves it.
+    private val unsavedShown = HashMap<String, Int>()
+    private val storedShown = HashMap<String, Int>()
+
+    private fun shownOnBind(item: LauncherItem, members: List<StackedWidget>): Int {
+        val stored = WidgetStacks.shownIndex(item)
+        if (storedShown.put(item.id, stored) != stored) unsavedShown.remove(item.id)
+        val kept = unsavedShown[item.id]?.let { id -> members.indexOfFirst { it.appWidgetId == id } } ?: -1
+        return if (kept >= 0) kept else stored
+    }
+
+    private fun wireShown(stack: WidgetStackView, id: String, members: List<StackedWidget>) {
+        stack.onShownChanged = { index ->
+            unsavedShown.remove(id)
+            viewModel.showStackWidget(id, index)
+        }
+        stack.onShownUnsaved = { index ->
+            members.getOrNull(index)?.appWidgetId?.let { unsavedShown[id] = it } ?: unsavedShown.remove(id)
+        }
+    }
+
+    // A stack's look and behaviour, on the home screen or a feed card: its
+    // own options over the settings, its dots in the page indicator's color,
+    // its label in the home screen's label style.
+    internal fun configureStack(stack: WidgetStackView, options: StackOptions, members: List<StackedWidget>) {
+        val prefs = viewModel.state.value.prefs
+        val dotColor = LabelStyler.parseColor(
+            prefs.pageIndicatorColor.ifEmpty { prefs.labelColor }, activity.getColor(R.color.onWallpaper)
+        )
+        stack.cornerRadiusPx = if (prefs.widgetCornerRadius > 0) activity.dp(prefs.widgetCornerRadius).toFloat() else 0f
+        stack.animationsOn = { Animations.enabled(viewModel.state.value.prefs) }
+        stack.motionFactor = { Animations.factor(viewModel.state.value.prefs) }
+        stack.configure(WidgetStackLook.of(prefs, options, dotColor))
+        if (options.showName) {
+            LabelStyler.apply(stack.nameLabel, prefs, onWallpaper = true)
+            stack.nameLabel.maxLines = 1
+        }
+        // Looked up once a bind: the label reads them on every frame of a swipe.
+        val names = members.map { member -> member.appWidgetId?.let(::label) ?: member.label }
+        stack.widgetName = { index -> names.getOrElse(index) { "" } }
+    }
+
+    // The next build of the stack `itemId` gives a peek at its next widget:
+    // it was just made, from a drop or an add.
+    fun peekWhenBuilt(itemId: String) {
+        peekStacks += itemId
+    }
+
+    // The widget a stack has in view: what its menu's App info, widget
+    // settings and export rows are about.
+    fun shownStackWidget(item: LauncherItem): StackedWidget {
+        val index = stackViews[item.id]?.takeIf { WidgetStacks.isStack(item) }?.shown ?: WidgetStacks.shownIndex(item)
+        return WidgetStacks.members(item).getOrElse(index) { WidgetStacks.shown(item) }
+    }
+
+    fun shownCardWidget(card: FeedCard): StackedWidget = shownStackWidget(CardStacks.asItem(card))
+
+    fun shownStackIndex(item: LauncherItem): Int =
+        stackViews[item.id]?.takeIf { WidgetStacks.isStack(item) }?.shown?.coerceIn(0, WidgetStacks.size(item) - 1)
+            ?: WidgetStacks.shownIndex(item)
+
+    // The stack's next (1) or previous (-1) widget, from its menu.
+    fun stepStack(itemId: String, direction: Int) {
+        stackViews[itemId]?.step(direction)
+    }
+
+    // The stack's view, while it has one: what the menu's rows and the
+    // stack's size in Edit stack read.
+    fun stackView(itemId: String): WidgetStackView? = stackViews[itemId]
+
+    fun cellSize(): Pair<Int, Int> = host.currentCellSizePx()
+
+    // A widget's view, if it has one, for Edit stack's picture of it.
+    fun hostViewOf(widgetId: Int?): View? = widgetId?.let { widgetHostViews[it] ?: cardWidgetViews[it] }
+
+    fun providerInfo(widgetId: Int?): AppWidgetProviderInfo? =
+        widgetId?.let { runCatching { appWidgetManager.getAppWidgetInfo(it) }.getOrNull() }
+
+    // An installed provider, for a widget that waits for a bind.
+    fun installedInfo(provider: String?, userSerial: Long): AppWidgetProviderInfo? =
+        installedProvider(provider, userSerial)
+
+    // A stack's widget waiting for a bind, bound and set up now (Edit
+    // stack's Set up).
+    fun setUpStackWidget(itemId: String, member: StackedWidget) {
+        val info = installedProvider(member.widgetProvider, member.userSerial) ?: return
+        val onCard = viewModel.state.value.model.items.none { it.id == itemId }
+        val target = when {
+            member.id != itemId -> Target.RestoredInStack(itemId, member.id)
+            onCard -> Target.Card(itemId)
+            else -> Target.Restored(itemId)
+        }
+        bind(info, target)
+    }
+
+    // A stack's widget set up from its placeholder stays in view once set
+    // up, even if a rotation brought it there.
+    private fun keepShown(item: LauncherItem, member: StackedWidget) {
+        val index = WidgetStacks.members(item).indexOfFirst { it.id == member.id }
+        if (index >= 0 && index != item.stackShown) viewModel.showStackWidget(item.id, index)
+    }
+
+    // The picker, its pick added to the stack (or the plain widget) `item`.
+    // The picker, for a widget to add to the stack (or plain widget, or
+    // widget card) `itemId`.
+    fun showPickerForStack(itemId: String) {
+        val prefs = viewModel.state.value.prefs
+        val (cellWidth, cellHeight) = host.currentCellSizePx()
+        WidgetPickerSheet.show(
+            activity, cellWidth, cellHeight, prefs.gridCols, prefs.gridRows,
+            prefs = prefs, onPicked = { info -> bind(info, Target.Stack(itemId)) },
+            icons = WidgetPickerIcons.of(viewModel.appCatalog())
+        )
     }
 
     // Changes propagate like widgetPadding: the pref is part of the page
@@ -767,11 +1130,35 @@ class WidgetController(
         }
     }
 
+    // The placeholder of a stack's widget waiting for a bind: the one it had,
+    // while what it shows is the same.
+    private fun stackFallback(item: LauncherItem, member: StackedWidget, onCard: Boolean = false): View {
+        val key = stackMemberKey(item.id, member.id)
+        val installed = installedProvider(member.widgetProvider, member.userSerial) != null
+        val look = listOf(member.label, member.widgetProvider, installed)
+        stackFallbacks[key]?.takeIf { it.look == look }?.let { return it.view }
+        return fallbackWidgetView(item, member, onCard).also { stackFallbacks[key] = StackFallback(it, look) }
+    }
+
+    private class StackFallback(val view: View, val look: List<Any?>)
+
     // A widget with no live id: its name, and if its provider is installed, a
     // tap to bind it again through the normal add flow, which asks for the
     // bind permission and runs the widget's own setup where it needs them.
-    private fun fallbackWidgetView(item: LauncherItem): View {
-        val info = installedProvider(item.widgetProvider, item.userSerial)
+    private fun fallbackWidgetView(item: LauncherItem, member: StackedWidget? = null, onCard: Boolean = false): View {
+        val provider = member?.widgetProvider ?: item.widgetProvider
+        val info = installedProvider(provider, member?.userSerial ?: item.userSerial)
+        // A card's own widget keeps no name: its provider's, or the app's.
+        val label = (member?.label ?: item.label).ifEmpty {
+            info?.loadLabel(activity.packageManager)?.toString()
+                ?: provider?.substringBefore('/').orEmpty()
+        }
+        // The stack's own first widget is the item's (or the card's).
+        val target = when {
+            member != null && member.id != item.id -> Target.RestoredInStack(item.id, member.id)
+            onCard -> Target.Card(item.id)
+            else -> Target.Restored(item.id)
+        }
         return FadingTextView(activity).apply {
             setBackgroundResource(R.drawable.bg_widget_fallback)
             gravity = Gravity.CENTER
@@ -779,14 +1166,17 @@ class WidgetController(
             val padding = activity.dp(FALLBACK_PADDING_DP)
             setPadding(padding, padding, padding, padding)
             text = if (info != null) {
-                activity.getString(R.string.widget_finish_setup, item.label)
+                activity.getString(R.string.widget_finish_setup, label)
             } else {
-                item.label
+                label
             }
             info?.let { provider ->
                 // No press scale: a widget keeps the size of its cells.
                 foreground = PressScale.ripple(Color.WHITE, activity.dp(FALLBACK_CORNER_DP).toFloat())
-                setOnClickListener { bind(provider, Target.Restored(item.id)) }
+                setOnClickListener {
+                    member?.let { keepShown(item, it) }
+                    bind(provider, target)
+                }
             }
             setOnLongClickListener { v ->
                 host.onWidgetLongPress(v, item)
@@ -817,13 +1207,31 @@ class WidgetController(
             .forEach { item ->
                 rebindSilently(item.id, item.widgetProvider, item.userSerial) { viewModel.setWidgetId(item.id, it) }
             }
+        // A stack's other widgets, each on its own.
+        model.items.filter(WidgetStacks::isStack).forEach { item ->
+            item.stackedWidgets.filter { it.appWidgetId == null }.forEach { member ->
+                rebindSilently(stackMemberKey(item.id, member.id), member.widgetProvider, member.userSerial) {
+                    viewModel.setStackWidgetId(item.id, member.id, it)
+                }
+            }
+        }
         model.feedCards
             .filter { FeaturedType.fromName(it.featuredType) == FeaturedType.WIDGET && it.appWidgetId == null }
             .forEach { card ->
                 val provider = card.widgetProvider.orEmpty()
                 rebindSilently(card.id, provider) { viewModel.setCardWidget(card.id, it, provider) }
             }
+        // A card's stack's other widgets.
+        model.feedCards.filter(CardStacks::isStack).forEach { card ->
+            card.stackedWidgets.filter { it.appWidgetId == null }.forEach { member ->
+                rebindSilently(stackMemberKey(card.id, member.id), member.widgetProvider, member.userSerial) {
+                    viewModel.setStackWidgetId(card.id, member.id, it)
+                }
+            }
+        }
     }
+
+    private fun stackMemberKey(itemId: String, memberId: String) = "$itemId/$memberId"
 
     private fun rebindSilently(key: String, provider: String?, userSerial: Long = 0L, onBound: (Int) -> Unit) {
         val info = if (rebindsTried.add(key)) installedProvider(provider, userSerial) else null
@@ -1045,6 +1453,29 @@ class WidgetController(
         }
     }
 
+    // A widget just bound, added to the stack (or plain widget, or widget
+    // card) `itemId`.
+    private fun addBoundToStack(itemId: String, widgetId: Int, info: AppWidgetProviderInfo) {
+        val member = StackedWidget(
+            id = java.util.UUID.randomUUID().toString(),
+            appWidgetId = widgetId,
+            widgetProvider = info.provider?.flattenToString().orEmpty(),
+            label = info.loadLabel(activity.packageManager)?.toString().orEmpty()
+                .ifBlank { activity.getString(R.string.widget) },
+            userSerial = serialOf(info.profile)
+        )
+        // A plain widget becoming a stack shows it holds two now.
+        val model = viewModel.state.value.model
+        val wasPlain = model.items.firstOrNull { it.id == itemId }?.let { !WidgetStacks.isStack(it) }
+            ?: model.feedCards.firstOrNull { it.id == itemId }?.let { !CardStacks.isStack(it) }
+            ?: false
+        if (wasPlain) peekWhenBuilt(itemId)
+        viewModel.addToWidgetStack(itemId, member) { added ->
+            // The stack went while the widget was set up.
+            if (!added) releaseWidgetId(widgetId)
+        }
+    }
+
     private fun finalizeLoaded(pending: PendingWidget) {
         val info = appWidgetManager.getAppWidgetInfo(pending.widgetId)
         if (info == null) {
@@ -1091,6 +1522,8 @@ class WidgetController(
                     pending.widgetId, info.provider?.flattenToString().orEmpty()
                 )
             }
+            is Target.Stack -> addBoundToStack(target.itemId, pending.widgetId, info)
+            is Target.RestoredInStack -> viewModel.setStackWidgetId(target.itemId, target.memberId, pending.widgetId)
         }
         reboundIds += pending.widgetId
         pendingWidget = null
@@ -1110,6 +1543,12 @@ class WidgetController(
     companion object {
         private const val REQUEST_CONFIGURE_WIDGET = 4001
         private const val REQUEST_RECONFIGURE_WIDGET = 4002
+        // A new stack's peek waits for the drop to settle.
+        private const val PEEK_DELAY_MS = 400L
+        // A stack's widget out of sight this long drops what it drew; the
+        // stacks are looked over this often while the home screen is up.
+        private const val STACK_IDLE_MS = 10 * 60 * 1000L
+        private const val STACK_TRIM_EVERY_MS = 5 * 60 * 1000L
         private const val PENDING_WIDGET_STATE = "supernova:pending_widget"
         // A setup screen that answers "cancel" sooner than this closed itself.
         private const val QUICK_SETUP_CANCEL_MS = 1500L

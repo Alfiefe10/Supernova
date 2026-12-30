@@ -93,13 +93,16 @@ object WidgetPickerSheet {
         activity.lifecycleScope.launch {
             // The launcher's own actions are not search widgets either. Its
             // row heads the list, so it shows at once while the apps load.
-            val own = if (singleApp || filter != null) null
+            // A sheet with nothing to do with a shortcut lists widgets alone.
+            val shortcuts = onPickShortcut != null
+            val own = if (singleApp || filter != null || !shortcuts) null
             else withContext(Dispatchers.Default) { WidgetPickerGroups.launcherGroup(activity, icons) }
             own?.let { adapter.submit(listOf(it), expandAll = false) }
             val groups = withContext(Dispatchers.Default) {
-                listOfNotNull(own) + WidgetPickerGroups.build(
+                val built = WidgetPickerGroups.build(
                     activity, cellWidthPx, cellHeightPx, cols, rows, filterPackage, filter, icons
                 )
+                listOfNotNull(own) + if (shortcuts) built else built.mapNotNull(::widgetsOnly)
             }
             if (groups.isEmpty()) {
                 binding.widgetPickerEmpty.visibility = View.VISIBLE
@@ -110,6 +113,13 @@ object WidgetPickerSheet {
 
         dialog.show()
     }
+
+    // An app's group with its shortcuts left out; none if that leaves nothing.
+    private fun widgetsOnly(group: WidgetPickerGroup): WidgetPickerGroup? =
+        if (group.widgetCount == 0) null
+        else WidgetPickerGroup(group.key, group.label, group.icon, group.widgetCount, 0) {
+            WidgetPickerContents(group.load().widgets, emptyList())
+        }
 
     // A search that found nothing says so, in the line an empty picker uses.
     private fun sayNoMatches(

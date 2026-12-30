@@ -33,9 +33,10 @@ class CardViewBinder(
     class Callbacks(
         // type APP/SHORTCUT; target uses the gesture payload encodings.
         val onLaunchTarget: (FeaturedType, String, View) -> Unit,
-        // Hosted widget view for a WIDGET featured card, or null when the id
-        // is unbound (post-restore) - the card then shows nothing featured.
-        val widgetView: (Int) -> View?,
+        // Hosted widget view for a WIDGET featured card (a WidgetStackView
+        // for a card holding a stack), or null when the id is unbound
+        // (post-restore) - the card then shows nothing featured.
+        val widgetView: (FeedCard) -> View?,
         val iconForTarget: (String) -> Drawable?,
         // App / shortcut label for a target, used for the featured tile and
         // as the header fallback for an unnamed card.
@@ -95,9 +96,10 @@ class CardViewBinder(
         val root = binding.root
         val margins = root.layoutParams as? ViewGroup.MarginLayoutParams
         val featured = binding.customFeatured
-        val hosted = featured.getChildAt(0) as? android.appwidget.AppWidgetHostView
+        val hosted = featured.getChildAt(0)
+            ?.takeIf { it is android.appwidget.AppWidgetHostView || it is WidgetStackView }
         val box = fillSpace?.takeIf { card.fillPage }?.invoke()?.takeIf { it.width > 0 && it.height > 0 }
-        (hosted as? SupernovaWidgetHostView)?.let {
+        widgetsIn(hosted).forEach {
             it.squareCorners = box != null
             // Whatever the pull left on it: the feed sets it again on the
             // next layout if this card is still the fullscreen one.
@@ -178,8 +180,11 @@ class CardViewBinder(
         } else {
             null
         }
-        val hosted = binding.customFeatured.getChildAt(0) as? android.appwidget.AppWidgetHostView
-        for (view in listOfNotNull(binding.root, hosted)) {
+        // A stack's widgets each perform it.
+        val hosted = binding.customFeatured.getChildAt(0)
+        val widgets = (hosted as? WidgetStackView)?.memberViews
+            ?: listOfNotNull(hosted as? android.appwidget.AppWidgetHostView)
+        for (view in listOf(binding.root) + widgets) {
             view.setOnLongClickListener(longPress)
             if (longPress == null) view.isLongClickable = false
             trackPress(view)
@@ -256,7 +261,7 @@ class CardViewBinder(
                 }
             }
             FeaturedType.WIDGET -> {
-                val hosted = card.appWidgetId?.let(callbacks.widgetView)
+                val hosted = callbacks.widgetView(card)
                 if (hosted == null) {
                     // The stand-in where the widget can't be hosted: the
                     // settings rendering, or an id left unbound by a restore.

@@ -741,6 +741,24 @@ class LiveDragController(
         return true
     }
 
+    // A widget carried out of a dialog's list under a finger still down there
+    // (Edit stack's drag out, WidgetStackEditorCarry): its drag starts now,
+    // its picture centred under the finger, and the dialog hands on the rest
+    // of the gesture through routeGesture as this window's own.
+    fun beginCarriedDrag(anchor: View, payload: DragPayload, ev: MotionEvent): Boolean {
+        if (DesktopLock.refused(context, viewModel)) return false
+        pendingDrag = null
+        pendingDragWindow = null
+        pendingWindowDrag = null
+        fingersIn.add(null)
+        pendingDragPointerId = ev.getPointerId(0)
+        val (x, y) = ev.rawX to ev.rawY
+        val halfW = anchor.width / 2f
+        val halfH = anchor.height / 2f
+        val lifted = RectF(x - halfW, y - halfH, x + halfW, y + halfH)
+        return beginLiveDrag(anchor, payload, ev, window = null, lifted = lifted)
+    }
+
     // A shortcut row long-pressed in the add sheet: lifted as its icon, an
     // icon-sized drop. What it becomes is only known once its flow has run.
     fun armShortcut(target: ShortcutTarget, icon: View): Boolean {

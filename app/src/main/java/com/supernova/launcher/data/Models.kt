@@ -22,6 +22,7 @@ import com.supernova.launcher.ui.PopupShortcutMode
 import com.supernova.launcher.ui.ScrollEffect
 import com.supernova.launcher.ui.NavBarButtons
 import com.supernova.launcher.ui.StatusBarIcons
+import com.supernova.launcher.ui.WidgetStackSwipe
 import com.supernova.launcher.ui.theme.AccentColor
 import com.supernova.launcher.ui.theme.PaletteSourceMode
 import com.supernova.launcher.ui.theme.ThemeMode
@@ -111,11 +112,61 @@ data class LauncherItem(
     // Folders only, Edit's Hide label: the icon shows no label. The name
     // stays, for the open folder, search and screen readers. Apps and
     // shortcuts keep theirs in appEdit and shortcutEdit.
-    val hideLabel: Boolean = false
+    val hideLabel: Boolean = false,
+    // Widgets only, a widget stack: the widgets stacked behind this one,
+    // which the stack shows one at a time in the item's cells. The item's
+    // own appWidgetId, widgetProvider, label and userSerial are the stack's
+    // first widget; these come after it. Empty for a plain widget. See
+    // WidgetStacks, which every change to a stack goes through.
+    val stackedWidgets: List<StackedWidget> = emptyList(),
+    // Widgets only: which of the stack's widgets is up, 0 being the item's
+    // own. Kept so the stack comes back on the widget it was left on.
+    val stackShown: Int = 0,
+    // Widgets only, a stack's own options from Edit stack (its name, swipe,
+    // dots, rotation). Null: none set, every one follows its setting.
+    val stackOptions: StackOptions? = null
 ) {
     // The label as drawn under the icon. A folder's hidden one is blank, not
     // gone, so it keeps its line and the icon stays level with its row.
     val shownLabel: String get() = if (hideLabel) "" else label
+}
+
+// One widget in a widget stack, other than the stack's first (which is the
+// item's own widget). Its fields mean what the item's do; id names it within
+// the stack, so a restore's rebind finds it again after the stack changed.
+@Serializable
+data class StackedWidget(
+    val id: String,
+    val appWidgetId: Int? = null,
+    val widgetProvider: String? = null,
+    val label: String = "",
+    val userSerial: Long = 0L
+)
+
+// A widget stack's own options, set in Edit stack. A null swipe, loop or
+// dots follows its setting (Widget stack swipe, Loop widget stacks, Widget
+// stack dots). Shared by home-screen stacks and feed-card stacks.
+@Serializable
+data class StackOptions(
+    // The stack's name: what a screen reader and Edit stack call it, and its
+    // label when showName is on. Blank: none, the widgets' own names serve.
+    val name: String = "",
+    // A label under the widgets: the stack's name, or the widget in view's.
+    val showName: Boolean = false,
+    val swipe: WidgetStackSwipe? = null,
+    val loop: Boolean? = null,
+    val dots: Boolean? = null,
+    // Auto-rotate: on to the next widget every this many seconds while the
+    // home screen is in view. 0 is off.
+    val rotateSeconds: Int = 0,
+    // Smart rotate: the widget of an app playing media comes into view.
+    val smartRotate: Boolean = false,
+    // Back to its first widget each time the home screen is left.
+    val returnToFirst: Boolean = false
+) {
+    companion object {
+        val DEFAULT = StackOptions()
+    }
 }
 
 // Per-app customization, keyed "userSerial/pkg/cls" in LauncherModel: the
@@ -236,6 +287,16 @@ data class LauncherPrefs(
     val overlapWhenPlacing: Boolean = false,
     // Inset in dp applied inside each widget's cell-derived frame.
     val widgetPadding: Int = 0,
+    // Which way a swipe on a widget stack moves through its widgets.
+    val widgetStackSwipe: WidgetStackSwipe = WidgetStackSwipe.HORIZONTAL,
+    // Past a stack's last widget comes its first again, and back.
+    val widgetStackLoop: Boolean = false,
+    // The dots on a stack that show how many widgets it has. Drawn in the
+    // page indicator's style and color, and hidden with it when it hides.
+    val widgetStackDots: Boolean = true,
+    // A tick as a swipe lands on a stack's next widget, and as a widget held
+    // over another offers to stack.
+    val widgetStackHaptics: Boolean = true,
     val drawerStyle: DrawerStyle = DrawerStyle.VERTICAL_GRID,
     // 0 = derive from screen width (the pre-setting behavior).
     val drawerColumns: Int = 0,
