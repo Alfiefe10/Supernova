@@ -318,10 +318,11 @@ class WidgetStackView(context: Context) : LinearLayout(context) {
 }
 
 // Whether `view` has content at (x, y), in its own coordinates, that scrolls
-// that way itself: such content keeps a swipe from the stack.
+// that way itself: such content keeps a swipe from the stack. A text cut short
+// says it scrolls, but no finger moves a widget's text.
 internal fun scrollsAt(view: View, x: Float, y: Float, horizontal: Boolean, direction: Int): Boolean {
     val inside = x >= 0 && y >= 0 && x <= view.width && y <= view.height
-    if (!inside || view.visibility != View.VISIBLE) return false
+    if (!inside || view.visibility != View.VISIBLE || view is TextView) return false
     val scrolls = if (horizontal) view.canScrollHorizontally(direction) else view.canScrollVertically(direction)
     return scrolls || view is ViewGroup && (0 until view.childCount).any { i ->
         val child = view.getChildAt(i)
