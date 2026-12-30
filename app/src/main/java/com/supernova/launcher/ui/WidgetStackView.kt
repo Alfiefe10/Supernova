@@ -94,6 +94,8 @@ class WidgetStackView(context: Context) : LinearLayout(context) {
     // settle; WidgetController reads it to keep the home gestures off it.
     val swiping: Boolean get() = gesture.swiping
 
+    // No pager under the dock's widgets takes the swipe a stack leaves.
+    internal val inDock: Boolean get() = (parent as? WorkspaceCanvas)?.dockRow == true
     internal val horizontal: Boolean get() = swipe == WidgetStackSwipe.HORIZONTAL
     // Across, the next widget is on the reading side, as the next page is:
     // a finger towards the start brings it (left, or right in a right-to-left
@@ -317,10 +319,11 @@ class WidgetStackView(context: Context) : LinearLayout(context) {
 }
 
 // Whether `view` has content at (x, y), in its own coordinates, that scrolls
-// that way itself: such content keeps a swipe from the stack.
+// that way itself: such content keeps a swipe from the stack. A text cut short
+// says it scrolls, but no finger moves a widget's text.
 internal fun scrollsAt(view: View, x: Float, y: Float, horizontal: Boolean, direction: Int): Boolean {
     val inside = x >= 0 && y >= 0 && x <= view.width && y <= view.height
-    if (!inside || view.visibility != View.VISIBLE) return false
+    if (!inside || view.visibility != View.VISIBLE || view is TextView) return false
     val scrolls = if (horizontal) view.canScrollHorizontally(direction) else view.canScrollVertically(direction)
     return scrolls || view is ViewGroup && (0 until view.childCount).any { i ->
         val child = view.getChildAt(i)

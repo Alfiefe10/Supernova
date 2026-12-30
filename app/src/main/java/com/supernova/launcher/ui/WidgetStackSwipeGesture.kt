@@ -102,9 +102,10 @@ internal class WidgetStackSwipeGesture(private val stack: WidgetStackView) {
                 scrollsAt(view, downX - view.left, downY - view.top, stack.horizontal, direction)
             // Up and down, the home swipes were kept off the stream from the
             // down, so at an end the stack keeps it too, and stays put:
-            // let go, the widget would take the lift as a tap.
+            // let go, the widget would take the lift as a tap. So it does in
+            // the dock, across too.
             val next = stackNeighbour(stack.shown, stack.count, stack.loop, direction)
-            val takes = next >= 0 || !stack.horizontal
+            val takes = next >= 0 || !stack.horizontal || stack.inDock
             if (takes && !contentScrolls) start(ev) else handBack()
         } else if (abs(across) > touchSlop) {
             handBack()
