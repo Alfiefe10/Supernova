@@ -155,6 +155,16 @@
                     android:textColor="?android:attr/textColorSecondary" />
             </LinearLayout>
 
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/stackOptionFirstSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_ms"
+                android:clickable="false"
+                android:focusable="false"
+                android:importantForAccessibility="no" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/stackOptionSmart"
             style="@style/SheetRow"
