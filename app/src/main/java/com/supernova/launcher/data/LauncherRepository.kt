@@ -1463,7 +1463,9 @@ class LauncherRepository(private val context: Context) {
             lock.withLock {
                 // Never over a layout this build couldn't read: an edit to the
                 // empty stand-in would replace it for good.
-                val current = decode(context.supernovaStore.data.first()[StoreKeys.model]) ?: return@withLock
+                val stored = context.supernovaStore.data.first()
+                val current = decode(stored[StoreKeys.model])
+                    ?.copy(newAppsFolder = stored[Pref.newAppsFolder.key].orEmpty()) ?: return@withLock
                 val next = AppItemEdits.stampNew(current, LargeIcons.withSmallIconsOffDesktop(block(current)))
                 if (next == current) return@withLock
                 context.supernovaStore.edit { prefs ->
@@ -1750,12 +1752,13 @@ class LauncherRepository(private val context: Context) {
         // A folder an app has just been taken out of, with one app or none
         // left in it, gives way: the last app takes the
         // folder's place - its cell, or its dock slot - and an empty folder
-        // simply goes. The folder's own name and icon go with it.
+        // simply goes. The folder's own name and icon go with it. The folder
+        // new apps go into stays with one app: the next install needs it.
         internal fun withSparseFolderDissolved(current: LauncherModel, folderId: String?): LauncherModel {
             val folder = current.items.firstOrNull { it.id == folderId && it.itemType == ItemType.FOLDER }
                 ?: return current
             val members = current.items.filter { it.container == ContainerType.FOLDER && it.folderId == folder.id }
-            if (members.size > 1) return current
+            if (members.size > 1 || members.size == 1 && folder.id == current.newAppsFolder) return current
             val last = members.singleOrNull()?.copy(
                 container = folder.container,
                 page = folder.page,

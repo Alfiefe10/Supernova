@@ -153,4 +153,31 @@ class NewAppsFolderTest {
         assertNull("an app is no folder", FolderPaths.of(items, "a", "Folder"))
         assertTrue(FolderPaths.isShown(items, "try2"))
     }
+
+    @Test
+    fun `the folder stays with one app left, and still takes the next one`() {
+        val chosen = model.copy(newAppsFolder = "try")
+        val left = ItemRemoval.removed(chosen, "b")
+        assertEquals(listOf("system", "a", "try", "c"), left.items.map { it.id })
+        assertEquals("try", left.items.single { it.id == "c" }.folderId)
+        assertEquals("try", add(left, intoTry).added().folderId)
+        // Uninstalling an app goes the same way.
+        assertTrue(PackageRemoval.applied(chosen, "p.b", 0L, 0L).items.any { it.id == "try" })
+    }
+
+    @Test
+    fun `an empty folder goes, and any other folder gives way as ever`() {
+        val emptied = ItemRemoval.removed(ItemRemoval.removed(model.copy(newAppsFolder = "try"), "b"), "c")
+        assertTrue(emptied.items.none { it.id == "try" })
+        assertTrue(ItemRemoval.removed(model, "b").items.none { it.id == "try" })
+    }
+
+    @Test
+    fun `the chosen folder isn't written with the layout`() {
+        val chosen = model.copy(newAppsFolder = "try")
+        assertEquals(
+            Json.encodeToString(LauncherModel.serializer(), model),
+            Json.encodeToString(LauncherModel.serializer(), chosen)
+        )
+    }
 }

@@ -210,7 +210,11 @@ data class LauncherModel(
     val feedCards: List<com.supernova.launcher.feed.FeedCard> = emptyList(),
     // The feed's card order, built-in cards included (feed/FeedOrder.kt);
     // empty = the order it always had. Default-supplied, so no migration.
-    val feedOrder: List<String> = emptyList()
+    val feedOrder: List<String> = emptyList(),
+    // The folder new apps go into, while the layout is being edited: it stays
+    // a folder with one app left. A setting (LauncherPrefs), so not saved here.
+    @kotlinx.serialization.Transient
+    val newAppsFolder: String = ""
 )
 
 @Serializable
