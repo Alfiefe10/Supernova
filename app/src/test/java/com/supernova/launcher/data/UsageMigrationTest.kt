@@ -1,7 +1,6 @@
 package com.supernova.launcher.data
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.CoroutineScope
@@ -31,10 +30,8 @@ class UsageMigrationTest {
     fun tearDown() = scope.cancel()
 
     private fun store(name: String, migration: UsageMigration? = null): DataStore<Preferences> =
-        PreferenceDataStoreFactory.create(
-            migrations = listOfNotNull(migration),
-            scope = scope,
-            produceFile = { folder.root.resolve("$name.preferences_pb") }
+        testDataStore(
+            folder.root.resolve("$name.preferences_pb"), scope, migrations = listOfNotNull(migration)
         )
 
     @Test

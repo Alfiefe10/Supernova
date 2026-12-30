@@ -1,6 +1,5 @@
 package com.supernova.launcher.data
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,9 +28,7 @@ class UsageStoreTest {
     fun `an unreadable usage file starts over empty and takes new counts`() = runBlocking {
         val file = folder.root.resolve("usage.preferences_pb")
         file.writeBytes(ByteArray(64) { 0xFF.toByte() })
-        val usage = PreferenceDataStoreFactory.create(
-            corruptionHandler = usageCorruptionHandler, scope = scope, produceFile = { file }
-        )
+        val usage = testDataStore(file, scope, corruptionHandler = usageCorruptionHandler)
 
         assertTrue(usage.data.first().asMap().isEmpty())
         val counts = setOf("0/com.a/com.a.Main=1")
