@@ -187,12 +187,17 @@ object WidgetStackEdits {
         model: LauncherModel,
         itemId: String,
         index: Int,
-        newItemId: String
+        newItemId: String,
+        // The page in view, where a widget out of a dock's stack goes.
+        pageInView: Int = 0
     ): Pair<LauncherModel, LauncherItem>? {
         val (without, member) = withoutMember(model, itemId, index) ?: return null
         val stack = model.items.first { it.id == itemId }
         val single = stack.copy(
             id = newItemId,
+            container = ContainerType.WORKSPACE,
+            page = if (stack.container == ContainerType.WORKSPACE) stack.page else pageInView,
+            rank = 0,
             appWidgetId = member.appWidgetId,
             widgetProvider = member.widgetProvider,
             label = member.label,

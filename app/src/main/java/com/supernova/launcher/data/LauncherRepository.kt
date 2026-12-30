@@ -1014,10 +1014,10 @@ class LauncherRepository(private val context: Context) {
     // The stack's widget at `index` out on the page as a widget of its own,
     // at the free spot of its size nearest the stack: its new item's id.
     // Null, and nothing changed, when the page has none.
-    suspend fun splitStackWidget(itemId: String, index: Int, cols: Int, rows: Int): String? {
+    suspend fun splitStackWidget(itemId: String, index: Int, pageInView: Int, cols: Int, rows: Int): String? {
         var split: String? = null
         mutateFitted(cols, rows) { current ->
-            val (without, single) = WidgetStackEdits.splitOut(current, itemId, index, id())
+            val (without, single) = WidgetStackEdits.splitOut(current, itemId, index, id(), pageInView)
                 ?: return@mutateFitted current
             val rect = WorkspaceGeometry.itemRect(single, cols, rows)
             val (spanX, spanY) = WorkspaceGeometry.wholeSpans(rect)

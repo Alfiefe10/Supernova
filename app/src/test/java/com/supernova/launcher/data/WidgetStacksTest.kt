@@ -222,6 +222,16 @@ class WidgetStacksTest {
     }
 
     @Test
+    fun splittingOutOfADockStackGoesToThePageInView() {
+        val docked = stack("t", 1, member("x", 2)).copy(container = ContainerType.DOCK, rank = 2, spanY = 1)
+        val (without, single) = WidgetStackEdits.splitOut(LauncherModel(items = listOf(docked)), "t", 1, "new", 3)!!
+        assertEquals(ContainerType.DOCK, without.item("t").container)
+        assertEquals(ContainerType.WORKSPACE, single.container)
+        assertEquals(3, single.page)
+        assertEquals(0, single.rank)
+    }
+
+    @Test
     fun showingAWidgetIsClampedToTheStack() {
         val model = LauncherModel(items = listOf(stack("t", 1, member("x", 2))))
         assertEquals(1, WidgetStackEdits.withShown(model, "t", 5).item("t").stackShown)

@@ -1102,7 +1102,10 @@ class LauncherViewModel(
     // onDone has the new widget's item id, or null when there was no room.
     fun splitStackWidget(itemId: String, index: Int, onDone: (String?) -> Unit) {
         val prefs = state.value.prefs
-        viewModelScope.launch { onDone(repository.splitStackWidget(itemId, index, prefs.gridCols, prefs.gridRows)) }
+        val page = currentPageFlow.value
+        viewModelScope.launch {
+            onDone(repository.splitStackWidget(itemId, index, page, prefs.gridCols, prefs.gridRows))
+        }
     }
 
     fun setStackWidgetId(itemId: String, memberId: String, appWidgetId: Int) =
