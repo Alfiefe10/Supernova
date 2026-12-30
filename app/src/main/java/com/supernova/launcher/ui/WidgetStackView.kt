@@ -108,10 +108,9 @@ class WidgetStackView(context: Context) : LinearLayout(context) {
     private val dots = WidgetStackDots(frame)
 
     // Under the widgets, when the stack shows its name.
-    internal val nameLabel = TextView(context).apply {
+    internal val nameLabel: TextView = FadingTextView(context).apply {
         gravity = Gravity.CENTER
         maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = View.GONE
     }
