@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import androidx.core.graphics.withClip
 import com.supernova.launcher.R
 
 // What a widget shows while another widget held over it would make the two a
@@ -110,10 +111,9 @@ class WidgetStackDropHint(context: Context, private val cornerRadiusPx: Float) :
         label.alpha = (ALPHA_FULL * shown).toInt()
         val radius = box.height() / 2
         canvas.drawRoundRect(box, radius, radius, chip)
-        canvas.save()
-        canvas.clipRect(box)
-        canvas.drawText(text, cx - textWidth / 2, cy - (metrics.ascent + metrics.descent) / 2, label)
-        canvas.restore()
+        canvas.withClip(box) {
+            drawText(text, cx - textWidth / 2, cy - (metrics.ascent + metrics.descent) / 2, label)
+        }
     }
 
     override fun setAlpha(alpha: Int) = Unit

@@ -1,5 +1,6 @@
 package com.supernova.launcher.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Outline
@@ -259,6 +260,8 @@ class WidgetStackView(context: Context) : LinearLayout(context) {
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = gesture.onIntercept(ev)
 
+    // Only swipes end up here: the widgets take their own taps.
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean = gesture.onTouch(ev)
 
     override fun onDetachedFromWindow() {

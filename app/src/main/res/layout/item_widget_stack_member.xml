@@ -5,6 +5,7 @@
      settings or setup, and the button that takes it off. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
@@ -74,7 +75,8 @@
         android:padding="@dimen/space_ms"
         android:src="@drawable/ic_menu_settings"
         android:visibility="gone"
-        app:tint="?android:attr/textColorSecondary" />
+        app:tint="?android:attr/textColorSecondary"
+        tools:ignore="ContentDescription" />
 
     <ImageButton
         android:id="@+id/stackMemberRemove"
@@ -83,5 +85,6 @@
         android:background="?attr/selectableItemBackgroundBorderless"
         android:padding="@dimen/space_ms"
         android:src="@drawable/ic_menu_remove_item"
-        app:tint="?android:attr/textColorSecondary" />
+        app:tint="?android:attr/textColorSecondary"
+        tools:ignore="ContentDescription" />
 </LinearLayout>

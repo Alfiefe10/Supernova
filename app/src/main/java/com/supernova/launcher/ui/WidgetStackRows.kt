@@ -2,12 +2,12 @@ package com.supernova.launcher.ui
 
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import com.supernova.launcher.R
 import com.supernova.launcher.ui.theme.ResolvedSurface
@@ -60,9 +60,8 @@ internal object WidgetStackRows {
         // Some widgets carry pictures a software canvas can't draw: they get
         // their preview instead.
         return runCatching {
-            val bitmap = Bitmap.createBitmap(
-                (host.width * scale).toInt().coerceAtLeast(1), (host.height * scale).toInt().coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888
+            val bitmap = createBitmap(
+                (host.width * scale).toInt().coerceAtLeast(1), (host.height * scale).toInt().coerceAtLeast(1)
             )
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)

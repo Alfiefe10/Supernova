@@ -774,8 +774,8 @@
     <string name="widget_stack_editor_settings">Settings for %1$s</string>
     <string name="widget_stack_editor_setup">Set up %1$s</string>
     <string name="widget_stack_editor_needs_setup">Needs setting up</string>
-    <!-- A widget too big for its stack, e.g. "Needs at least 3 × 2 cells". -->
-    <string name="widget_stack_editor_too_small">Needs at least %1$d × %2$d cells</string>
+    <!-- A widget too big for its stack, e.g. "Needs at least 3 × 2", in cells. -->
+    <string name="widget_stack_editor_too_small">Needs at least %1$d × %2$d</string>
     <string name="widget_stack_editor_drag_out">Drag a widget out of the list to place it on the home screen</string>
     <!-- Long-press menu of a home screen widget or widget stack. -->
     <string name="widget_stack_add">Add widget to stack</string>
