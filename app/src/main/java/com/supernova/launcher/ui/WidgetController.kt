@@ -1476,6 +1476,33 @@ class WidgetController(
         }
     }
 
+    // On the home screen, or in the dock while its slot is still there.
+    private fun placeWidget(target: Target, widgetId: Int, info: AppWidgetProviderInfo) {
+        val workspace = target as? Target.Workspace
+        val dock = target as? Target.Dock
+        val prefs = viewModel.state.value.prefs
+        val (cellWidth, cellHeight) = host.currentCellSizePx()
+        val spans = WidgetSizing.defaultSpans(activity, info, cellWidth, cellHeight, prefs.gridCols, prefs.gridRows)
+        val rank = dock?.rank?.takeIf { prefs.dockEnabled && it < prefs.dockCount * prefs.dockPages }
+        val widget = LauncherItem(
+            id = java.util.UUID.randomUUID().toString(),
+            itemType = ItemType.WIDGET,
+            container = if (rank == null) ContainerType.WORKSPACE else ContainerType.DOCK,
+            rank = rank ?: 0,
+            page = workspace?.page ?: viewModel.state.value.model.defaultPage,
+            cellX = workspace?.cellX ?: 0,
+            cellY = workspace?.cellY ?: 0,
+            appWidgetId = widgetId,
+            widgetProvider = info.provider?.flattenToString(),
+            label = info.loadLabel(activity.packageManager).orEmpty()
+                .ifBlank { activity.getString(R.string.widget) },
+            spanX = dock?.span ?: spans.first,
+            spanY = if (dock == null) spans.second else 1,
+            userSerial = serialOf(info.profile)
+        )
+        viewModel.addWidget(widget, workspace?.displace.orEmpty())
+    }
+
     private fun finalizeLoaded(pending: PendingWidget) {
         val info = appWidgetManager.getAppWidgetInfo(pending.widgetId)
         if (info == null) {
@@ -1486,31 +1513,7 @@ class WidgetController(
         }
         WidgetAddTrail.step("placed")
         when (val target = pending.target) {
-            is Target.Workspace, is Target.Dock -> {
-                val workspace = target as? Target.Workspace
-                val dock = target as? Target.Dock
-                val prefs = viewModel.state.value.prefs
-                val (cellWidth, cellHeight) = host.currentCellSizePx()
-                val spans = WidgetSizing.defaultSpans(activity, info, cellWidth, cellHeight, prefs.gridCols, prefs.gridRows)
-                val rank = dock?.rank?.takeIf { prefs.dockEnabled && it < prefs.dockCount * prefs.dockPages }
-                val widget = LauncherItem(
-                    id = java.util.UUID.randomUUID().toString(),
-                    itemType = ItemType.WIDGET,
-                    container = if (rank == null) ContainerType.WORKSPACE else ContainerType.DOCK,
-                    rank = rank ?: 0,
-                    page = workspace?.page ?: viewModel.state.value.model.defaultPage,
-                    cellX = workspace?.cellX ?: 0,
-                    cellY = workspace?.cellY ?: 0,
-                    appWidgetId = pending.widgetId,
-                    widgetProvider = info.provider?.flattenToString(),
-                    label = info.loadLabel(activity.packageManager).orEmpty()
-                        .ifBlank { activity.getString(R.string.widget) },
-                    spanX = dock?.span ?: spans.first,
-                    spanY = if (dock == null) spans.second else 1,
-                    userSerial = serialOf(info.profile)
-                )
-                viewModel.addWidget(widget, workspace?.displace.orEmpty())
-            }
+            is Target.Workspace, is Target.Dock -> placeWidget(target, pending.widgetId, info)
             is Target.Restored -> viewModel.setWidgetId(target.itemId, pending.widgetId)
             is Target.Card -> {
                 viewModel.setCardWidget(
